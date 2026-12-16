@@ -234,3 +234,124 @@ body {
   border-bottom: 1px solid var(--cz-border);
   font-size: 12px;
 }
+
+.cz-input {
+  border: 1px solid var(--cz-border);
+  background: var(--cz-surface);
+  color: var(--cz-text);
+  border-radius: 6px;
+  padding: 5px 10px;
+  font-size: 13px;
+  min-width: 180px;
+}
+
+.cz-muted-text {
+  font-size: 12px;
+  color: var(--cz-muted);
+}
+
+.cz-subbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--cz-surface);
+  border-bottom: 1px solid var(--cz-border);
+  flex-shrink: 0;
+}
+
+.cz-pdf-shell {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+}
+
+.cz-pdf-outline {
+  width: 240px;
+  border-right: 1px solid var(--cz-border);
+  background: var(--cz-surface);
+  overflow: auto;
+  padding: 10px;
+  flex-shrink: 0;
+}
+
+.cz-outline-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cz-outline-item {
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: transparent;
+  color: var(--cz-text);
+  padding: 5px 6px;
+  border-radius: 6px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.cz-outline-item:hover {
+  background: var(--cz-surface-alt);
+}
+
+.cz-pdf-workspace {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.cz-pdf-pages {
+  flex: 1 1 auto;
+  overflow: auto;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+
+.cz-pdf-page {
+  position: relative;
+  background: #ffffff;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.16);
+}
+
+.cz-pdf-search-hit {
+  outline: 2px solid var(--cz-accent);
+}
+
+.cz-pdf-placeholder {
+  width: 600px;
+  height: 780px;
+  display: grid;
+  place-items: center;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.cz-pdf-canvas {
+  display: block;
+}
+
+.cz-pdf-textlayer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  line-height: 1;
+  user-select: text;
+}
+
+.cz-pdf-textlayer span {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  transform-origin: 0% 0%;
+}
