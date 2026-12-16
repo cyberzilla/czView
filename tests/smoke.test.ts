@@ -1,5 +1,17 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import manifest from '../src/manifest.json';
+
+function readPngDimensions(filePath: string): { width: number; height: number } {
+  const buf = readFileSync(filePath);
+  // PNG signature (8 bytes) + IHDR length/type (8 bytes) + width (4) + height (4)
+  expect(buf.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+  return {
+    width: buf.readUInt32BE(16),
+    height: buf.readUInt32BE(20),
+  };
+}
 
 describe('manifest smoke check', () => {
   it('declares MV3, Chrome 128 minimum, strict CSP, and web-accessible viewer', () => {
@@ -8,5 +20,19 @@ describe('manifest smoke check', () => {
     expect(manifest.permissions).toEqual(['declarativeNetRequestWithHostAccess', 'storage', 'tabs']);
     expect(manifest.web_accessible_resources[0].resources).toContain('src/viewer/viewer.html');
     expect(manifest.content_security_policy.extension_pages).toContain("worker-src 'self'");
+  });
+
+  it('references existing PNG icon files matching every declared dimension', () => {
+    const iconEntries = [
+      ...Object.entries(manifest.icons),
+      ...Object.entries(manifest.action.default_icon),
+    ];
+
+    expect(iconEntries.length).toBeGreaterThan(0);
+    for (const [sizeStr, relPath] of iconEntries) {
+      const expected = Number(sizeStr);
+      const absPath = resolve(process.cwd(), 'public', relPath);
+      expect(readPngDimensions(absPath)).toEqual({ width: expected, height: expected });
+    }
   });
 });
