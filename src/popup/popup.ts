@@ -1,7 +1,7 @@
 import type { ViewerFormat, ViewerSettings } from '../shared/types';
 import { FORMAT_ORDER } from '../shared/formats';
 import { getSettings, saveSettings, toggleDomainExclusion } from '../shared/settings';
-import { normalizeDomain, parseViewerLocation } from '../shared/url';
+import { isHttpUrl, normalizeDomain, parseViewerLocation } from '../shared/url';
 
 const FORMAT_LABELS: Record<ViewerFormat, string> = {
   pdf: 'PDF',
@@ -32,6 +32,7 @@ export function resolveActiveTabTarget(
     return { domain, targetUrl: parsed.src, isViewerTab: true };
   }
 
+  if (!isHttpUrl(tabUrl)) return null;
   const domain = normalizeDomain(tabUrl);
   if (!domain) return null;
   return { domain, targetUrl: tabUrl, isViewerTab: false };

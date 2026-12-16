@@ -5,6 +5,7 @@ export interface ToolbarInit {
   url: string;
   formatLabel: string;
   theme: ThemeMode;
+  downloadDisabled?: boolean;
   onViewRaw: () => void;
   onDownload: () => void;
   onThemeCycle: () => void;
@@ -14,6 +15,7 @@ export interface ToolbarHandle {
   setActions: (actions: ToolbarAction[]) => void;
   setMeta: (meta: { filename?: string; url?: string; formatLabel?: string }) => void;
   setTheme: (theme: ThemeMode) => void;
+  setDownloadEnabled: (enabled: boolean) => void;
 }
 
 export function formatBytes(bytes: number | null): string {
@@ -86,6 +88,7 @@ export function mountToolbar(host: HTMLElement, init: ToolbarInit): ToolbarHandl
   downloadBtn.className = 'cz-btn';
   downloadBtn.dataset.role = 'download';
   downloadBtn.textContent = 'Download';
+  downloadBtn.disabled = Boolean(init.downloadDisabled);
   downloadBtn.addEventListener('click', init.onDownload);
 
   const rawBtn = doc.createElement('button');
@@ -137,6 +140,9 @@ export function mountToolbar(host: HTMLElement, init: ToolbarInit): ToolbarHandl
     },
     setTheme(theme) {
       themeBtn.textContent = formatThemeLabel(theme);
+    },
+    setDownloadEnabled(enabled) {
+      downloadBtn.disabled = !enabled;
     },
   };
 }

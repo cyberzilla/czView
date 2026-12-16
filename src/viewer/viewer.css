@@ -347,13 +347,29 @@ body {
   overflow: hidden;
   line-height: 1;
   user-select: text;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  opacity: 1;
 }
 
-.cz-pdf-textlayer span {
+.cz-pdf-textlayer span,
+.cz-pdf-textlayer br {
   color: transparent;
   position: absolute;
   white-space: pre;
+  cursor: text;
   transform-origin: 0% 0%;
+  font-size: calc(var(--total-scale-factor, 1) * var(--font-height, 10px));
+  transform: rotate(var(--rotate, 0deg)) scaleX(var(--scale-x, 1));
+}
+
+.cz-pdf-textlayer ::selection {
+  background: rgba(37, 99, 235, 0.28);
+}
+
+.cz-outline-list .cz-outline-list {
+  padding-left: 12px;
 }
 
 .cz-json-shell {

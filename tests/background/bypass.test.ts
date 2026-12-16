@@ -9,7 +9,7 @@ import {
 } from '../../src/background/bypass';
 
 describe('bypass session rule manager', () => {
-  it('registers a tab-scoped priority-200 allow rule and strips #fragments', async () => {
+  it('registers a tab-scoped priority-200 allow rule with canonical ASCII regexFilter and strips #fragments', async () => {
     const ruleId = await registerTabBypass(42, 'https://example.com/report.pdf?dl=1#page=3');
 
     expect(ruleId).toBeGreaterThanOrEqual(BYPASS_RULE_ID_BASE);
@@ -23,7 +23,8 @@ describe('bypass session rule manager', () => {
         action: { type: 'allow' },
         condition: {
           tabIds: [42],
-          urlFilter: '|https://example.com/report.pdf?dl=1|',
+          regexFilter: '^https://example\\.com/report\\.pdf\\?dl=1$',
+          isUrlFilterCaseSensitive: true,
           resourceTypes: ['main_frame'],
         },
       },
@@ -34,6 +35,27 @@ describe('bypass session rule manager', () => {
       ruleId,
       url: 'https://example.com/report.pdf?dl=1',
     });
+  });
+
+  it('canonicalizes IDN/UTF-8 URLs to pure ASCII regexFilter and serializes concurrent updates', async () => {
+    const [id1, id2] = await Promise.all([
+      registerTabBypass(1, 'https://bücher.example/résumé.pdf?q=a|b^c#top'),
+      registerTabBypass(2, 'https://example.com/second.pdf'),
+    ]);
+
+    expect(id1).not.toBe(id2);
+    const rules = await chrome.declarativeNetRequest.getSessionRules();
+    expect(rules).toHaveLength(2);
+    const firstRule = rules.find((r) => r.id === id1);
+    expect(firstRule?.condition.regexFilter).toBe(
+      '^https://xn--bcher-kva\\.example/r%C3%A9sum%C3%A9\\.pdf\\?q=a%7Cb%5Ec$'
+    );
+    expect(/^[\x20-\x7e]+$/.test(firstRule?.condition.regexFilter ?? '')).toBe(true);
+
+    await Promise.all([clearTabBypass(1), clearTabBypass(2)]);
+    expect(await chrome.declarativeNetRequest.getSessionRules()).toHaveLength(0);
+    expect(await getTabBypass(1)).toBeNull();
+    expect(await getTabBypass(2)).toBeNull();
   });
 
   it('rejects non-http(s) URLs', async () => {

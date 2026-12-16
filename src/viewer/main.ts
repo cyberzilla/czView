@@ -1,4 +1,4 @@
-import type { MountedAdapter, ThemeMode, ViewerAdapter } from '../shared/types';
+import type { FileDescriptor, MountedAdapter, ThemeMode, ViewerAdapter } from '../shared/types';
 import { getSettings, saveSettings } from '../shared/settings';
 import { extractFilename, parseViewerLocation } from '../shared/url';
 import { fetchFileForViewer } from './fetcher';
@@ -25,14 +25,31 @@ async function openRawBypass(url: string): Promise<void> {
   });
 }
 
-function triggerDownload(doc: Document, url: string, filename: string): void {
+function triggerBlobDownload(doc: Document, file: FileDescriptor): void {
+  let tempBlobUrl: string | null = null;
+  let href = file.blobUrl ?? '';
+
+  if (!href) {
+    const payload = file.arrayBuffer ?? file.text ?? '';
+    const blob = new Blob([payload], { type: file.contentType || 'application/octet-stream' });
+    tempBlobUrl = URL.createObjectURL(blob);
+    href = tempBlobUrl;
+  }
+
   const link = doc.createElement('a');
-  link.href = url;
-  link.download = filename;
+  link.href = href;
+  link.download = file.filename;
   link.rel = 'noopener noreferrer';
   doc.body.appendChild(link);
   link.click();
   link.remove();
+
+  if (tempBlobUrl) {
+    const toRevoke = tempBlobUrl;
+    setTimeout(() => {
+      URL.revokeObjectURL(toRevoke);
+    }, 1000);
+  }
 }
 
 export async function bootstrapViewer(
@@ -80,16 +97,21 @@ export async function bootstrapViewer(
   const initialFilename = extractFilename(parsed.src);
   doc.title = `${initialFilename} — czView`;
 
+  let loadedFile: FileDescriptor | null = null;
+
   const toolbar = mountToolbar(toolbarHost, {
     filename: initialFilename,
     url: parsed.src,
     formatLabel: 'Loading',
     theme: settings.theme,
+    downloadDisabled: true,
     onViewRaw: () => {
       void openRawBypass(parsed.src);
     },
     onDownload: () => {
-      triggerDownload(doc, parsed.src, initialFilename);
+      if (loadedFile) {
+        triggerBlobDownload(doc, loadedFile);
+      }
     },
     onThemeCycle: () => {
       const nextIdx = (THEME_CYCLE.indexOf(settings.theme) + 1) % THEME_CYCLE.length;
@@ -107,6 +129,8 @@ export async function bootstrapViewer(
   const loadFile = async (forceLarge = false): Promise<void> => {
     activeMounted?.destroy();
     activeMounted = null;
+    loadedFile = null;
+    toolbar.setDownloadEnabled(false);
     toolbar.setActions([]);
     statusHost.textContent = 'Fetching file...';
 
@@ -145,6 +169,8 @@ export async function bootstrapViewer(
     }
 
     const { file } = outcome;
+    loadedFile = file;
+    toolbar.setDownloadEnabled(true);
     const adapter = selectAdapter(file.format, adapters);
     toolbar.setMeta({
       filename: file.filename,

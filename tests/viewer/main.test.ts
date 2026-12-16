@@ -99,7 +99,51 @@ describe('bootstrapViewer', () => {
 
     expect(doc.getElementById('cz-stage')?.textContent).toBe('Mounted:a.json');
     expect(doc.getElementById('cz-status')?.textContent).toBe('2 nodes');
+
+    // Download must use a same-origin blob: URL with the loaded filename, never cross-origin https://
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:chrome-extension://id/dl-1');
+    const createdAnchors: HTMLAnchorElement[] = [];
+    const origCreateElement = doc.createElement.bind(doc);
+    vi.spyOn(doc, 'createElement').mockImplementation(((tagName: string) => {
+      const el = origCreateElement(tagName);
+      if (tagName.toLowerCase() === 'a') {
+        vi.spyOn(el as HTMLAnchorElement, 'click').mockImplementation(() => {});
+        createdAnchors.push(el as HTMLAnchorElement);
+      }
+      return el;
+    }) as typeof doc.createElement);
+
+    const downloadBtn = doc.querySelector('[data-role="download"]') as HTMLButtonElement;
+    expect(downloadBtn.disabled).toBe(false);
+    downloadBtn.click();
+
+    expect(createdAnchors).toHaveLength(1);
+    expect(createdAnchors[0].href).toBe('blob:chrome-extension://id/dl-1');
+    expect(createdAnchors[0].download).toBe('a.json');
+
     mounted?.destroy();
     expect(destroySpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('disables toolbar Download when fetch fails with auth error', async () => {
+    const doc = createViewerDocument();
+    const fakeWindow = {
+      location: new URL('chrome-extension://id/src/viewer/viewer.html?src=https://private.a.com/doc.pdf'),
+    } as unknown as Window;
+    (fakeWindow as unknown as { top: unknown; self: unknown }).top = fakeWindow;
+    (fakeWindow as unknown as { top: unknown; self: unknown }).self = fakeWindow;
+
+    const fetchMock = vi.fn(async () => ({
+      ok: false,
+      status: 401,
+      statusText: 'Unauthorized',
+      headers: new Headers({ 'content-type': 'application/pdf' }),
+      body: { cancel: vi.fn(async () => undefined) },
+    })) as unknown as typeof fetch;
+
+    await bootstrapViewer(doc, fakeWindow, { fetchImpl: fetchMock, adapters: [] });
+
+    const downloadBtn = doc.querySelector('[data-role="download"]') as HTMLButtonElement;
+    expect(downloadBtn.disabled).toBe(true);
   });
 });

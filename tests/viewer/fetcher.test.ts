@@ -152,4 +152,66 @@ describe('fetchFileForViewer', () => {
       expect(svgOutcome.file.text).toContain('<svg');
     }
   });
+
+  it('respects disabled format toggles for text/plain upgrades and sniffs extensionless JSON > 64 KB', async () => {
+    const largeJson = `{"padding":"${'a'.repeat(70000)}"}`;
+    const largeJsonFetch = vi.fn(async () =>
+      new Response(largeJson, {
+        status: 200,
+        headers: { 'content-type': 'text/plain; charset=utf-8' },
+      })
+    ) as unknown as typeof fetch;
+
+    const upgraded = await fetchFileForViewer(
+      'https://api.example.com/large-blob',
+      '',
+      DEFAULT_SETTINGS,
+      { fetchImpl: largeJsonFetch }
+    );
+    expect(upgraded.kind).toBe('ready');
+    if (upgraded.kind === 'ready') {
+      expect(upgraded.file.format).toBe('json');
+    }
+
+    const noJsonSettings = {
+      ...DEFAULT_SETTINGS,
+      formats: { ...DEFAULT_SETTINGS.formats, json: false, text: true },
+    };
+    const fallbackText = await fetchFileForViewer(
+      'https://raw.githubusercontent.com/u/r/main/data.json',
+      '',
+      noJsonSettings,
+      {
+        fetchImpl: vi.fn(async () =>
+          new Response('{"a":1}', {
+            status: 200,
+            headers: { 'content-type': 'text/plain' },
+          })
+        ) as unknown as typeof fetch,
+      }
+    );
+    expect(fallbackText.kind).toBe('ready');
+    if (fallbackText.kind === 'ready') {
+      expect(fallbackText.file.format).toBe('text');
+    }
+
+    const bothDisabled = {
+      ...DEFAULT_SETTINGS,
+      formats: { ...DEFAULT_SETTINGS.formats, json: false, text: false },
+    };
+    const disabledOutcome = await fetchFileForViewer(
+      'https://raw.githubusercontent.com/u/r/main/data.json',
+      '',
+      bothDisabled,
+      {
+        fetchImpl: vi.fn(async () =>
+          new Response('{"a":1}', {
+            status: 200,
+            headers: { 'content-type': 'text/plain' },
+          })
+        ) as unknown as typeof fetch,
+      }
+    );
+    expect(disabledOutcome.kind).toBe('network-error');
+  });
 });

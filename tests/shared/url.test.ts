@@ -45,5 +45,10 @@ describe('buildViewerUrl, extractFilename, and normalizeDomain', () => {
     expect(extractFilename('https://api.example.com/')).toBe('api.example.com');
     expect(normalizeDomain('HTTPS://Raw.GitHubUserContent.com/path')).toBe('raw.githubusercontent.com');
     expect(normalizeDomain('invalid domain!')).toBeNull();
+    expect(normalizeDomain('chrome://extensions')).toBeNull();
+    expect(normalizeDomain('edge://settings')).toBeNull();
+    expect(normalizeDomain('file:///C:/secret.pdf')).toBeNull();
+    expect(normalizeDomain('about:blank')).toBeNull();
+    expect(normalizeDomain('javascript:alert(1)')).toBeNull();
   });
 });

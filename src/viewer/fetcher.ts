@@ -213,7 +213,6 @@ export async function fetchFileForViewer(
   let finalFormat: ViewerFormat = preliminaryFormat;
   let text: string | undefined;
   let blobUrl: string | undefined;
-  const arrayBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
 
   if (preliminaryFormat === 'image') {
     const svg = isSvgResource(mime, url);
@@ -221,19 +220,37 @@ export async function fetchFileForViewer(
       text = decoder.decode(bytes);
     }
     const blobMime = svg ? 'image/svg+xml' : mime || 'application/octet-stream';
-    blobUrl = URL.createObjectURL(new Blob([arrayBuffer], { type: blobMime }));
+    const imageBuf = bytes.buffer.slice(
+      bytes.byteOffset,
+      bytes.byteOffset + bytes.byteLength
+    ) as ArrayBuffer;
+    blobUrl = URL.createObjectURL(new Blob([imageBuf], { type: blobMime }));
   } else if (preliminaryFormat !== 'pdf') {
     text = decoder.decode(bytes);
     if (mime === 'text/plain' || mime === '') {
       const upgraded = detectFormat({
         mime,
         url,
-        textSample: text.slice(0, Math.min(text.length, 65536)),
+        textSample: bytes.byteLength <= settings.textRichLimitBytes ? text : undefined,
       });
       if (upgraded) {
-        finalFormat = upgraded;
-        if (finalFormat === 'image' && isSvgResource(mime, url)) {
-          blobUrl = URL.createObjectURL(new Blob([arrayBuffer], { type: 'image/svg+xml' }));
+        if (settings.formats[upgraded]) {
+          finalFormat = upgraded;
+          if (finalFormat === 'image' && isSvgResource(mime, url)) {
+            const svgBuf = bytes.buffer.slice(
+              bytes.byteOffset,
+              bytes.byteOffset + bytes.byteLength
+            ) as ArrayBuffer;
+            blobUrl = URL.createObjectURL(new Blob([svgBuf], { type: 'image/svg+xml' }));
+          }
+        } else if (settings.formats.text) {
+          finalFormat = 'text';
+        } else {
+          return {
+            kind: 'network-error',
+            contentType: mime,
+            message: `Viewing "${upgraded}" files is disabled in czView settings.`,
+          };
         }
       }
     }
@@ -246,7 +263,10 @@ export async function fetchFileForViewer(
     contentType: mime || 'application/octet-stream',
     format: finalFormat,
     byteLength: bytes.byteLength,
-    arrayBuffer: finalFormat === 'pdf' ? arrayBuffer : undefined,
+    arrayBuffer:
+      finalFormat === 'pdf'
+        ? (bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer)
+        : undefined,
     text,
     blobUrl,
   };

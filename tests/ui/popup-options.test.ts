@@ -24,6 +24,19 @@ describe('resolveActiveTabTarget', () => {
       targetUrl: 'https://docs.example.org/guide.pdf',
       isViewerTab: false,
     });
+
+    expect(
+      resolveActiveTabTarget(
+        'chrome://extensions',
+        'chrome-extension://czview-test-extension-id/src/viewer/viewer.html'
+      )
+    ).toBeNull();
+    expect(
+      resolveActiveTabTarget(
+        'file:///C:/docs/a.pdf',
+        'chrome-extension://czview-test-extension-id/src/viewer/viewer.html'
+      )
+    ).toBeNull();
   });
 });
 

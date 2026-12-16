@@ -3,6 +3,36 @@ import { formatBytes } from '../components/toolbar';
 
 type PdfJsModule = typeof import('pdfjs-dist');
 
+interface OutlineItem {
+  title: string;
+  dest: string | unknown[] | null;
+  items?: OutlineItem[];
+}
+
+interface PdfDocLike {
+  numPages: number;
+  getPage: (pageNum: number) => Promise<PdfPageLike>;
+  getOutline: () => Promise<OutlineItem[] | null>;
+  getDestination?: (dest: string) => Promise<unknown[] | null>;
+  getPageIndex?: (ref: unknown) => Promise<number>;
+  destroy: () => Promise<void>;
+}
+
+interface PdfPageLike {
+  getViewport: (opts: { scale: number; rotation?: number }) => {
+    width: number;
+    height: number;
+    scale: number;
+    rotation: number;
+  };
+  render: (opts: {
+    canvasContext: CanvasRenderingContext2D;
+    viewport: unknown;
+    canvas: HTMLCanvasElement;
+  }) => { promise: Promise<void>; cancel: () => void };
+  getTextContent: () => Promise<{ items: Array<{ str?: string }> }>;
+}
+
 let cachedPdfJs: PdfJsModule | null = null;
 
 async function loadPdfJs(): Promise<PdfJsModule> {
@@ -79,6 +109,22 @@ function requestPdfPassword(container: HTMLElement): Promise<string | null> {
   });
 }
 
+function renderPasswordCancelled(container: HTMLElement): void {
+  const doc = container.ownerDocument;
+  const card = doc.createElement('section');
+  card.className = 'cz-card';
+
+  const heading = doc.createElement('h2');
+  heading.textContent = 'PDF Unlock Cancelled';
+
+  const desc = doc.createElement('p');
+  desc.textContent = 'Password prompt cancelled. Reload the tab to try again or use View Raw.';
+
+  card.append(heading, desc);
+  container.textContent = '';
+  container.appendChild(card);
+}
+
 export const pdfAdapter: ViewerAdapter = {
   format: 'pdf',
   label: 'PDF',
@@ -94,6 +140,7 @@ export const pdfAdapter: ViewerAdapter = {
     const pdfjsLib = await loadPdfJs();
     const doc = container.ownerDocument;
     let destroyed = false;
+    let passwordCancelled = false;
     let currentPage = 1;
     let scale = ctx.settings.pdfDefaultZoom === '100' ? 1 : 1.25;
     let rotation = 0;
@@ -107,14 +154,36 @@ export const pdfAdapter: ViewerAdapter = {
     });
 
     loadingTask.onPassword = (updatePassword: (password: string) => void) => {
-      void requestPdfPassword(container).then((pw) => {
+      void (async () => {
+        const pw = await requestPdfPassword(container);
         if (pw !== null && !destroyed) {
           updatePassword(pw);
+          return;
         }
-      });
+        passwordCancelled = true;
+        await loadingTask.destroy();
+      })();
     };
 
-    const pdfDoc = await loadingTask.promise;
+    let pdfDoc: PdfDocLike;
+    try {
+      pdfDoc = (await loadingTask.promise) as unknown as PdfDocLike;
+    } catch (err) {
+      if (passwordCancelled) {
+        renderPasswordCancelled(container);
+        ctx.onStatusChange('PDF locked · Unlock cancelled');
+        return {
+          destroy: () => {
+            destroyed = true;
+          },
+        };
+      }
+      if (destroyed) {
+        return { destroy: () => {} };
+      }
+      throw err;
+    }
+
     if (destroyed) {
       await pdfDoc.destroy();
       return { destroy: () => {} };
@@ -169,6 +238,7 @@ export const pdfAdapter: ViewerAdapter = {
     container.appendChild(shell);
 
     const pageContainers: HTMLElement[] = [];
+    const visiblePages = new Set<number>();
     const renderedKey = new Map<number, string>();
     const activeRenders = new Map<number, { cancel: () => void }>();
 
@@ -218,6 +288,9 @@ export const pdfAdapter: ViewerAdapter = {
 
       const textLayerDiv = doc.createElement('div');
       textLayerDiv.className = 'cz-pdf-textlayer';
+      textLayerDiv.style.setProperty('--total-scale-factor', String(viewport.scale));
+      textLayerDiv.style.setProperty('--scale-round-x', '1px');
+      textLayerDiv.style.setProperty('--scale-round-y', '1px');
 
       wrap.append(canvas, textLayerDiv);
 
@@ -236,9 +309,13 @@ export const pdfAdapter: ViewerAdapter = {
         try {
           const textContent = await page.getTextContent();
           const textLayer = new pdfjsLib.TextLayer({
-            textContentSource: textContent,
+            textContentSource: textContent as unknown as ConstructorParameters<
+              typeof pdfjsLib.TextLayer
+            >[0]['textContentSource'],
             container: textLayerDiv,
-            viewport,
+            viewport: viewport as unknown as ConstructorParameters<
+              typeof pdfjsLib.TextLayer
+            >[0]['viewport'],
           });
           await textLayer.render();
         } catch {
@@ -263,13 +340,20 @@ export const pdfAdapter: ViewerAdapter = {
 
     const rerenderVisible = () => {
       renderedKey.clear();
-      void renderPage(currentPage);
-      if (currentPage + 1 <= totalPages) void renderPage(currentPage + 1);
+      const targets = new Set<number>(visiblePages);
+      targets.add(currentPage);
+      if (currentPage + 1 <= totalPages) targets.add(currentPage + 1);
+      for (const pageNum of targets) {
+        void renderPage(pageNum);
+      }
       updateStatus();
       syncActions();
     };
 
-    const computeFitScale = async (mode: 'page-width' | 'page-fit') => {
+    const computeFitScale = async (
+      mode: 'page-width' | 'page-fit',
+      options: { rerender?: boolean } = { rerender: true }
+    ) => {
       const firstPage = await pdfDoc.getPage(1);
       if (destroyed) return;
       const baseViewport = firstPage.getViewport({ scale: 1, rotation });
@@ -280,7 +364,9 @@ export const pdfAdapter: ViewerAdapter = {
           ? availableW / baseViewport.width
           : Math.min(availableW / baseViewport.width, availableH / baseViewport.height);
       scale = clampZoom(next);
-      rerenderVisible();
+      if (options.rerender !== false) {
+        rerenderVisible();
+      }
     };
 
     const runSearch = async () => {
@@ -299,7 +385,7 @@ export const pdfAdapter: ViewerAdapter = {
         const page = await pdfDoc.getPage(pageNum);
         const content = await page.getTextContent();
         const combined = content.items
-          .map((item) => ('str' in item ? item.str : ''))
+          .map((item) => item.str ?? '')
           .join(' ')
           .toLowerCase();
         if (combined.includes(query)) {
@@ -330,6 +416,45 @@ export const pdfAdapter: ViewerAdapter = {
     searchPrev.addEventListener('click', () => stepSearch(-1));
     searchNext.addEventListener('click', () => stepSearch(1));
 
+    const resolveDestinationPage = async (dest: string | unknown[] | null): Promise<number | null> => {
+      if (!dest) return null;
+      const resolved =
+        typeof dest === 'string'
+          ? await pdfDoc.getDestination?.(dest)
+          : Array.isArray(dest)
+            ? dest
+            : null;
+      if (!Array.isArray(resolved) || resolved[0] == null) return null;
+      const idx = await pdfDoc.getPageIndex?.(resolved[0]);
+      return typeof idx === 'number' ? idx + 1 : null;
+    };
+
+    const buildOutlineList = (items: OutlineItem[]): HTMLUListElement => {
+      const list = doc.createElement('ul');
+      list.className = 'cz-outline-list';
+      for (const item of items) {
+        const li = doc.createElement('li');
+        const btn = doc.createElement('button');
+        btn.type = 'button';
+        btn.className = 'cz-outline-item';
+        btn.textContent = item.title;
+        btn.addEventListener('click', () => {
+          void (async () => {
+            const targetPage = await resolveDestinationPage(item.dest);
+            if (targetPage !== null) {
+              jumpToPage(targetPage);
+            }
+          })();
+        });
+        li.appendChild(btn);
+        if (item.items && item.items.length > 0) {
+          li.appendChild(buildOutlineList(item.items));
+        }
+        list.appendChild(li);
+      }
+      return list;
+    };
+
     const populateOutline = async () => {
       const outline = await pdfDoc.getOutline();
       if (destroyed) return;
@@ -341,33 +466,7 @@ export const pdfAdapter: ViewerAdapter = {
         outlinePane.appendChild(empty);
         return;
       }
-      const list = doc.createElement('ul');
-      list.className = 'cz-outline-list';
-      for (const item of outline) {
-        const li = doc.createElement('li');
-        const btn = doc.createElement('button');
-        btn.type = 'button';
-        btn.className = 'cz-outline-item';
-        btn.textContent = item.title;
-        btn.addEventListener('click', () => {
-          void (async () => {
-            if (typeof item.dest === 'string') {
-              const dest = await (
-                pdfDoc as unknown as { getDestination?: (d: string) => Promise<unknown[]> }
-              ).getDestination?.(item.dest);
-              if (Array.isArray(dest) && dest[0]) {
-                const idx = await (
-                  pdfDoc as unknown as { getPageIndex?: (ref: unknown) => Promise<number> }
-                ).getPageIndex?.(dest[0]);
-                if (typeof idx === 'number') jumpToPage(idx + 1);
-              }
-            }
-          })();
-        });
-        li.appendChild(btn);
-        list.appendChild(li);
-      }
-      outlinePane.appendChild(list);
+      outlinePane.appendChild(buildOutlineList(outline));
     };
 
     const syncActions = () => {
@@ -408,6 +507,13 @@ export const pdfAdapter: ViewerAdapter = {
           label: 'Fit Width',
           onClick: () => {
             void computeFitScale('page-width');
+          },
+        },
+        {
+          id: 'pdf-fit-page',
+          label: 'Fit Page',
+          onClick: () => {
+            void computeFitScale('page-fit');
           },
         },
         {
@@ -458,17 +564,22 @@ export const pdfAdapter: ViewerAdapter = {
       observer = new IntersectionObserver(
         (entries) => {
           for (const entry of entries) {
-            if (!entry.isIntersecting) continue;
             const num = Number((entry.target as HTMLElement).dataset.pageNumber);
-            if (Number.isFinite(num)) {
-              currentPage = num;
+            if (!Number.isFinite(num)) continue;
+            if (entry.isIntersecting) {
+              visiblePages.add(num);
               void renderPage(num);
-              updateStatus();
-              syncActions();
+            } else {
+              visiblePages.delete(num);
             }
           }
+          if (visiblePages.size > 0) {
+            currentPage = Math.min(...visiblePages);
+            updateStatus();
+            syncActions();
+          }
         },
-        { root: workspace, threshold: 0.25 }
+        { root: pagesHost, threshold: 0 }
       );
       for (const el of pageContainers) observer.observe(el);
     }
@@ -483,6 +594,10 @@ export const pdfAdapter: ViewerAdapter = {
       }
     };
     doc.addEventListener('keydown', onKeyDown);
+
+    if (ctx.settings.pdfDefaultZoom === 'page-width' || ctx.settings.pdfDefaultZoom === 'page-fit') {
+      await computeFitScale(ctx.settings.pdfDefaultZoom, { rerender: false });
+    }
 
     syncActions();
     updateStatus();

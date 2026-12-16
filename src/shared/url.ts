@@ -69,9 +69,16 @@ export function normalizeDomain(input: string): string | null {
   const trimmed = input.trim();
   if (!trimmed || /\s/.test(trimmed)) return null;
 
+  if (trimmed.includes('://')) {
+    if (!/^https?:\/\//i.test(trimmed)) return null;
+  } else if (/^[a-z][a-z0-9+.-]*:(?!\d+(?:\/|$))/i.test(trimmed)) {
+    return null;
+  }
+
   const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
   try {
     const url = new URL(withScheme);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
     const hostname = url.hostname.toLowerCase().replace(/\.+$/, '');
     if (!hostname || !/^[a-z0-9.-]+$/.test(hostname)) return null;
     if (hostname.startsWith('.') || hostname.endsWith('.') || hostname.includes('..')) {
