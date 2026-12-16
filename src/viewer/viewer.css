@@ -355,3 +355,119 @@ body {
   white-space: pre;
   transform-origin: 0% 0%;
 }
+
+.cz-json-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.cz-json-content {
+  flex: 1 1 auto;
+  overflow: auto;
+  padding: 14px 18px;
+  font-family: var(--cz-mono);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.cz-json-node {
+  margin-left: 14px;
+}
+
+.cz-json-shell > .cz-json-content > .cz-json-node {
+  margin-left: 0;
+}
+
+.cz-json-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+
+.cz-json-line:hover {
+  background: var(--cz-surface-alt);
+}
+
+.cz-json-toggle {
+  border: none;
+  background: transparent;
+  color: var(--cz-muted);
+  cursor: pointer;
+  width: 16px;
+  padding: 0;
+  font-size: 12px;
+}
+
+.cz-json-spacer {
+  display: inline-block;
+  width: 16px;
+}
+
+.cz-json-key {
+  color: var(--cz-accent);
+  font-weight: 600;
+}
+
+.cz-json-string {
+  color: #15803d;
+}
+
+.cz-json-number {
+  color: #b45309;
+}
+
+.cz-json-boolean {
+  color: #7c3aed;
+}
+
+.cz-json-null,
+.cz-json-summary {
+  color: var(--cz-muted);
+}
+
+:root[data-theme='dark'] .cz-json-string {
+  color: #4ade80;
+}
+
+:root[data-theme='dark'] .cz-json-number {
+  color: #fbbf24;
+}
+
+:root[data-theme='dark'] .cz-json-boolean {
+  color: #c084fc;
+}
+
+.cz-json-row-actions {
+  display: inline-flex;
+  gap: 4px;
+  opacity: 0;
+  margin-left: 8px;
+}
+
+.cz-json-line:hover .cz-json-row-actions,
+.cz-json-line:focus-within .cz-json-row-actions {
+  opacity: 1;
+}
+
+.cz-mini-btn {
+  border: 1px solid var(--cz-border);
+  background: var(--cz-surface);
+  color: var(--cz-muted);
+  border-radius: 4px;
+  padding: 1px 6px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.cz-code-raw {
+  margin: 0;
+  font-family: var(--cz-mono);
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
