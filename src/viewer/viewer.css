@@ -1,0 +1,236 @@
+:root {
+  color-scheme: light dark;
+  --cz-bg: #f8fafc;
+  --cz-surface: #ffffff;
+  --cz-surface-alt: #f1f5f9;
+  --cz-border: #cbd5e1;
+  --cz-text: #0f172a;
+  --cz-muted: #475569;
+  --cz-accent: #2563eb;
+  --cz-accent-hover: #1d4ed8;
+  --cz-accent-soft: #dbeafe;
+  --cz-danger: #dc2626;
+  --cz-warn: #d97706;
+  --cz-mono: ui-monospace, 'Cascadia Code', 'Fira Code', Consolas, monospace;
+  --cz-sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+:root[data-theme='dark'] {
+  --cz-bg: #0b1120;
+  --cz-surface: #111827;
+  --cz-surface-alt: #1e293b;
+  --cz-border: #334155;
+  --cz-text: #f1f5f9;
+  --cz-muted: #94a3b8;
+  --cz-accent: #3b82f6;
+  --cz-accent-hover: #60a5fa;
+  --cz-accent-soft: #1e3a8a;
+  --cz-danger: #f87171;
+  --cz-warn: #fbbf24;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme='system'] {
+    --cz-bg: #0b1120;
+    --cz-surface: #111827;
+    --cz-surface-alt: #1e293b;
+    --cz-border: #334155;
+    --cz-text: #f1f5f9;
+    --cz-muted: #94a3b8;
+    --cz-accent: #3b82f6;
+    --cz-accent-hover: #60a5fa;
+    --cz-accent-soft: #1e3a8a;
+    --cz-danger: #f87171;
+    --cz-warn: #fbbf24;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: var(--cz-bg);
+  color: var(--cz-text);
+  font-family: var(--cz-sans);
+  overflow: hidden;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+}
+
+.cz-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 12px;
+  background: var(--cz-surface);
+  border-bottom: 1px solid var(--cz-border);
+  flex-shrink: 0;
+}
+
+.cz-toolbar-left,
+.cz-toolbar-actions,
+.cz-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cz-toolbar-left {
+  flex: 1 1 auto;
+}
+
+.cz-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--cz-accent-soft);
+  color: var(--cz-accent);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  flex-shrink: 0;
+}
+
+.cz-file-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.cz-filename {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cz-url {
+  font-size: 11px;
+  color: var(--cz-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cz-btn {
+  appearance: none;
+  border: 1px solid var(--cz-border);
+  background: var(--cz-surface-alt);
+  color: var(--cz-text);
+  border-radius: 6px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.cz-btn:hover:not(:disabled) {
+  border-color: var(--cz-accent);
+}
+
+.cz-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.cz-btn-primary {
+  background: var(--cz-accent);
+  border-color: var(--cz-accent);
+  color: #ffffff;
+}
+
+.cz-btn-primary:hover:not(:disabled) {
+  background: var(--cz-accent-hover);
+}
+
+.cz-btn-active {
+  background: var(--cz-accent-soft);
+  border-color: var(--cz-accent);
+  color: var(--cz-accent);
+}
+
+.cz-divider {
+  width: 1px;
+  height: 18px;
+  background: var(--cz-border);
+  margin: 0 2px;
+}
+
+.cz-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  position: relative;
+}
+
+.cz-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 12px;
+  font-size: 12px;
+  color: var(--cz-muted);
+  background: var(--cz-surface);
+  border-top: 1px solid var(--cz-border);
+  flex-shrink: 0;
+}
+
+.cz-card {
+  max-width: 560px;
+  margin: 48px auto;
+  padding: 24px;
+  background: var(--cz-surface);
+  border: 1px solid var(--cz-border);
+  border-radius: 12px;
+}
+
+.cz-card h2 {
+  margin: 0 0 8px;
+  font-size: 18px;
+}
+
+.cz-card p {
+  margin: 0 0 14px;
+  color: var(--cz-muted);
+  line-height: 1.5;
+}
+
+.cz-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cz-loading {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  color: var(--cz-muted);
+  font-size: 14px;
+}
+
+.cz-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  background: var(--cz-surface-alt);
+  border-bottom: 1px solid var(--cz-border);
+  font-size: 12px;
+}
