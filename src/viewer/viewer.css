@@ -69,7 +69,8 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px 10px;
   min-height: 44px;
   padding: 6px 12px;
   background: var(--cz-surface);
@@ -84,6 +85,12 @@ body {
   align-items: center;
   gap: 6px;
   min-width: 0;
+}
+
+.cz-toolbar-actions {
+  overflow-x: auto;
+  max-width: 100%;
+  scrollbar-width: thin;
 }
 
 .cz-toolbar-left {
@@ -368,6 +375,18 @@ body {
   background: rgba(37, 99, 235, 0.28);
 }
 
+.cz-pdf-textlayer mark.cz-pdf-highlight {
+  background-color: rgba(250, 204, 21, 0.55);
+  color: transparent;
+  border-radius: 2px;
+  padding: 0;
+}
+
+.cz-pdf-textlayer mark.cz-pdf-highlight-current {
+  background-color: rgba(249, 115, 22, 0.72);
+  outline: 1.5px solid #ea580c;
+}
+
 .cz-outline-list .cz-outline-list {
   padding-left: 12px;
 }
@@ -460,8 +479,9 @@ body {
 .cz-json-row-actions {
   display: inline-flex;
   gap: 4px;
-  opacity: 0;
+  opacity: 0.45;
   margin-left: 8px;
+  transition: opacity 120ms ease;
 }
 
 .cz-json-line:hover .cz-json-row-actions,

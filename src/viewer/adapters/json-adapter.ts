@@ -72,9 +72,12 @@ export const jsonAdapter: ViewerAdapter = {
     const isOversize = (file.byteLength ?? rawText.length) > ctx.settings.textRichLimitBytes;
     let mode: JsonViewMode = parseError || isOversize ? 'raw' : 'tree';
     let forceRich = false;
-    let expandAllFlag = false;
+    let expansionMode: 'default' | 'all' | 'collapsed' = 'default';
     let query = '';
     let prettyCache: string | null = null;
+    let copyAllLabel = 'Copy JSON';
+    let copyAllTimer: ReturnType<typeof setTimeout> | null = null;
+    const buttonTimers = new WeakMap<HTMLButtonElement, ReturnType<typeof setTimeout>>();
 
     const shell = doc.createElement('div');
     shell.className = 'cz-json-shell';
@@ -91,11 +94,13 @@ export const jsonAdapter: ViewerAdapter = {
     const expandBtn = doc.createElement('button');
     expandBtn.type = 'button';
     expandBtn.className = 'cz-btn';
+    expandBtn.dataset.role = 'json-expand-all';
     expandBtn.textContent = 'Expand All';
 
     const collapseBtn = doc.createElement('button');
     collapseBtn.type = 'button';
     collapseBtn.className = 'cz-btn';
+    collapseBtn.dataset.role = 'json-collapse-all';
     collapseBtn.textContent = 'Collapse All';
 
     searchBar.append(searchInput, expandBtn, collapseBtn);
@@ -107,16 +112,33 @@ export const jsonAdapter: ViewerAdapter = {
     container.textContent = '';
     container.appendChild(shell);
 
-    const copyText = (text: string, btn?: HTMLButtonElement) => {
+    const copyText = (text: string, feedbackTarget?: { btn: HTMLButtonElement; baseLabel: string }) => {
       void (async () => {
         try {
-          await navigator.clipboard?.writeText(text);
-          if (btn) {
-            const prev = btn.textContent;
+          if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(text);
+          } else {
+            return;
+          }
+          if (feedbackTarget) {
+            const { btn, baseLabel } = feedbackTarget;
+            const prevTimer = buttonTimers.get(btn);
+            if (prevTimer) clearTimeout(prevTimer);
             btn.textContent = 'Copied';
-            setTimeout(() => {
-              btn.textContent = prev;
+            const timer = setTimeout(() => {
+              btn.textContent = baseLabel;
+              buttonTimers.delete(btn);
             }, 900);
+            buttonTimers.set(btn, timer);
+          } else {
+            if (copyAllTimer) clearTimeout(copyAllTimer);
+            copyAllLabel = 'Copied!';
+            syncActions();
+            copyAllTimer = setTimeout(() => {
+              copyAllLabel = 'Copy JSON';
+              copyAllTimer = null;
+              syncActions();
+            }, 1200);
           }
         } catch {
           // Ignore clipboard permissions error in headless tests
@@ -157,7 +179,8 @@ export const jsonAdapter: ViewerAdapter = {
       keyLabel: string | number | null,
       value: unknown,
       segments: (string | number)[],
-      depth: number
+      depth: number,
+      ancestorMatched: boolean
     ): HTMLElement => {
       const row = doc.createElement('div');
       row.className = 'cz-json-node';
@@ -167,11 +190,18 @@ export const jsonAdapter: ViewerAdapter = {
       line.className = 'cz-json-line';
 
       const pathStr = formatJsonPath(segments);
+      const needle = query.trim().toLowerCase();
+      const keyMatches = Boolean(needle && keyLabel !== null && String(keyLabel).toLowerCase().includes(needle));
+      const selfOrAncestorMatched = ancestorMatched || keyMatches;
 
       let toggleBtn: HTMLButtonElement | null = null;
       let childrenHost: HTMLElement | null = null;
       let populated = false;
-      const shouldOpenInitially = Boolean(query.trim()) || expandAllFlag || depth < 2;
+
+      const shouldOpenInitially =
+        Boolean(needle) ||
+        expansionMode === 'all' ||
+        (expansionMode === 'collapsed' ? depth === 0 : depth < 2);
 
       if (isContainer) {
         const entries = Array.isArray(value)
@@ -205,17 +235,23 @@ export const jsonAdapter: ViewerAdapter = {
         const populateChildren = () => {
           if (populated || !childrenHost) return;
           populated = true;
-          const needle = query.trim().toLowerCase();
           for (const [childKey, childVal] of entries) {
             if (
               needle &&
+              !selfOrAncestorMatched &&
               !String(childKey).toLowerCase().includes(needle) &&
               !filterJsonValue(childVal, needle)
             ) {
               continue;
             }
             childrenHost.appendChild(
-              buildNodeElement(childKey, childVal, [...segments, childKey], depth + 1)
+              buildNodeElement(
+                childKey,
+                childVal,
+                [...segments, childKey],
+                depth + 1,
+                selfOrAncestorMatched
+              )
             );
           }
         };
@@ -261,7 +297,9 @@ export const jsonAdapter: ViewerAdapter = {
       copyPathBtn.dataset.role = 'copy-path';
       copyPathBtn.textContent = 'Path';
       copyPathBtn.title = `Copy ${pathStr}`;
-      copyPathBtn.addEventListener('click', () => copyText(pathStr, copyPathBtn));
+      copyPathBtn.addEventListener('click', () =>
+        copyText(pathStr, { btn: copyPathBtn, baseLabel: 'Path' })
+      );
 
       const copyValBtn = doc.createElement('button');
       copyValBtn.type = 'button';
@@ -271,7 +309,7 @@ export const jsonAdapter: ViewerAdapter = {
       copyValBtn.addEventListener('click', () => {
         const serialized =
           typeof value === 'string' ? value : JSON.stringify(value, null, 2);
-        copyText(serialized, copyValBtn);
+        copyText(serialized, { btn: copyValBtn, baseLabel: 'Value' });
       });
 
       actionsWrap.append(copyPathBtn, copyValBtn);
@@ -279,6 +317,16 @@ export const jsonAdapter: ViewerAdapter = {
       row.appendChild(line);
       if (childrenHost) row.appendChild(childrenHost);
       return row;
+    };
+
+    const getVisibleRootPayload = (): string => {
+      if (mode === 'pretty' && parseError === null) {
+        if (prettyCache === null) {
+          prettyCache = JSON.stringify(parsedData, null, 2);
+        }
+        return prettyCache;
+      }
+      return rawText;
     };
 
     const syncActions = () => {
@@ -316,8 +364,8 @@ export const jsonAdapter: ViewerAdapter = {
         { kind: 'divider', id: 'json-div-1' },
         {
           id: 'json-copy-all',
-          label: 'Copy JSON',
-          onClick: () => copyText(rawText),
+          label: copyAllLabel,
+          onClick: () => copyText(getVisibleRootPayload()),
         },
       ]);
     };
@@ -336,7 +384,7 @@ export const jsonAdapter: ViewerAdapter = {
         }
         contentHost.appendChild(renderRawBlock(doc, prettyCache));
       } else {
-        contentHost.appendChild(buildNodeElement(null, parsedData, [], 0));
+        contentHost.appendChild(buildNodeElement(null, parsedData, [], 0, false));
       }
 
       const rootCount =
@@ -355,11 +403,11 @@ export const jsonAdapter: ViewerAdapter = {
       if (mode === 'tree') render();
     });
     expandBtn.addEventListener('click', () => {
-      expandAllFlag = true;
+      expansionMode = 'all';
       render();
     });
     collapseBtn.addEventListener('click', () => {
-      expandAllFlag = false;
+      expansionMode = 'collapsed';
       query = '';
       searchInput.value = '';
       render();
@@ -369,6 +417,10 @@ export const jsonAdapter: ViewerAdapter = {
 
     return {
       destroy: () => {
+        if (copyAllTimer) {
+          clearTimeout(copyAllTimer);
+          copyAllTimer = null;
+        }
         contentHost.textContent = '';
       },
     };

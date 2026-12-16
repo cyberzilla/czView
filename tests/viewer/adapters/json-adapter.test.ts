@@ -76,6 +76,104 @@ describe('jsonAdapter', () => {
     mounted.destroy();
   });
 
+  it('collapses depth >= 1 on Collapse All, expands all on Expand All, keeps parent-key children visible in search, and shows Copy JSON feedback', async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    const container = document.createElement('main');
+    let actions: { id: string; label: string; onClick: () => void }[] = [];
+    const payload = JSON.stringify({
+      user: { name: 'Alice', meta: { tier: 'pro' } },
+      items: [1, 2],
+    });
+
+    const mounted = jsonAdapter.mount(
+      container,
+      {
+        url: 'https://api.example.com/nested.json',
+        fragment: '',
+        filename: 'nested.json',
+        contentType: 'application/json',
+        format: 'json',
+        byteLength: payload.length,
+        text: payload,
+      },
+      {
+        settings: DEFAULT_SETTINGS,
+        onStatusChange: () => {},
+        onHeaderActions: (list) => {
+          actions = list.filter((a) => a.kind !== 'divider') as typeof actions;
+        },
+      }
+    ) as { destroy: () => void };
+
+    // Initially depth < 2 is expanded, so depth-1 "user" children are visible
+    const getChildrenDivs = () => Array.from(container.querySelectorAll('.cz-json-children')) as HTMLElement[];
+    expect(getChildrenDivs().some((el, idx) => idx > 0 && !el.hidden)).toBe(true);
+
+    // Clicking Collapse All must collapse depth-1 containers (not leave them stuck open)
+    const collapseBtn = container.querySelector('[data-role="json-collapse-all"]') as HTMLButtonElement;
+    expect(collapseBtn).not.toBeNull();
+    collapseBtn.click();
+
+    const childHostsAfterCollapse = getChildrenDivs();
+    // Root (idx 0) stays open; all nested containers (idx > 0) must be hidden
+    expect(childHostsAfterCollapse[0].hidden).toBe(false);
+    expect(childHostsAfterCollapse.slice(1).every((el) => el.hidden)).toBe(true);
+
+    // Clicking Expand All opens every nested level (including depth 2 "meta")
+    const expandBtn = container.querySelector('[data-role="json-expand-all"]') as HTMLButtonElement;
+    expect(expandBtn).not.toBeNull();
+    expandBtn.click();
+    expect(getChildrenDivs().every((el) => !el.hidden)).toBe(true);
+    expect(container.textContent).toContain('tier');
+
+    // Collapse All on a second click while query is empty resets back to collapsed depth >= 1
+    // and Expand All after Collapse All re-expands all nested nodes cleanly
+    const searchInput = container.querySelector('input[type="search"]') as HTMLInputElement;
+    searchInput.value = 'user';
+    searchInput.dispatchEvent(new Event('input'));
+    expect(container.textContent).toContain('Alice');
+    expect(container.textContent).toContain('pro');
+
+    // Clear search -> stays in Tree with default or current expansion mode
+    searchInput.value = '';
+    searchInput.dispatchEvent(new Event('input'));
+
+    // Copy JSON updates header action label with feedback and restores it
+    const copyJsonBtn = actions.find((a) => a.id === 'json-copy-all');
+    expect(copyJsonBtn).toBeDefined();
+    copyJsonBtn?.onClick();
+    await vi.waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith(payload);
+      expect(actions.find((a) => a.id === 'json-copy-all')?.label).toBe('Copied!');
+    });
+
+    // Mode switch to Pretty makes Copy JSON copy formatted JSON
+    actions.find((a) => a.id === 'json-mode-pretty')?.onClick();
+    actions.find((a) => a.id === 'json-copy-all')?.onClick();
+    await vi.waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith(JSON.stringify(JSON.parse(payload), null, 2));
+    });
+
+    // Switch back to Tree and check rapid double-click on Path resets cleanly
+    actions.find((a) => a.id === 'json-mode-tree')?.onClick();
+    vi.useFakeTimers();
+    const pathBtn = container.querySelector('[data-role="copy-path"]') as HTMLButtonElement;
+    pathBtn.click();
+    await Promise.resolve();
+    pathBtn.click();
+    await Promise.resolve();
+    vi.advanceTimersByTime(1200);
+    expect(pathBtn.textContent).toBe('Path');
+    vi.useRealTimers();
+
+    mounted.destroy();
+  });
+
   it('falls back to raw text with parse notice on invalid JSON or oversize payloads', () => {
     const container = document.createElement('main');
     jsonAdapter.mount(

@@ -33,6 +33,18 @@ interface PdfPageLike {
   getTextContent: () => Promise<{ items: Array<{ str?: string }> }>;
 }
 
+interface SearchMatch {
+  pageNum: number;
+  matchIndex: number;
+  start: number;
+  end: number;
+}
+
+interface PageSearchCache {
+  text: string;
+  normToOrig: number[];
+}
+
 let cachedPdfJs: PdfJsModule | null = null;
 
 async function loadPdfJs(): Promise<PdfJsModule> {
@@ -125,6 +137,58 @@ function renderPasswordCancelled(container: HTMLElement): void {
   container.appendChild(card);
 }
 
+function normalizeForSearch(raw: string): PageSearchCache {
+  let text = '';
+  const normToOrig: number[] = [];
+  let inSpace = false;
+
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (/\s/.test(ch)) {
+      if (!inSpace && text.length > 0) {
+        text += ' ';
+        normToOrig.push(i);
+        inSpace = true;
+      }
+    } else {
+      text += ch.toLowerCase();
+      normToOrig.push(i);
+      inSpace = false;
+    }
+  }
+  return { text, normToOrig };
+}
+
+function collectTextNodes(root: HTMLElement): Array<{ node: Text; start: number; end: number }> {
+  const doc = root.ownerDocument;
+  const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const segments: Array<{ node: Text; start: number; end: number }> = [];
+  let offset = 0;
+  let current = walker.nextNode();
+
+  while (current) {
+    const textNode = current as Text;
+    const len = textNode.nodeValue?.length ?? 0;
+    if (len > 0) {
+      segments.push({ node: textNode, start: offset, end: offset + len });
+      offset += len;
+    }
+    current = walker.nextNode();
+  }
+  return segments;
+}
+
+function clearHighlightsInLayer(textLayer: HTMLElement): void {
+  const marks = textLayer.querySelectorAll('mark.cz-pdf-highlight');
+  if (marks.length === 0) return;
+  for (const mark of marks) {
+    const parent = mark.parentNode;
+    if (!parent) continue;
+    parent.replaceChild(textLayer.ownerDocument.createTextNode(mark.textContent ?? ''), mark);
+    parent.normalize();
+  }
+}
+
 export const pdfAdapter: ViewerAdapter = {
   format: 'pdf',
   label: 'PDF',
@@ -146,8 +210,10 @@ export const pdfAdapter: ViewerAdapter = {
     let rotation = 0;
     let outlineOpen = false;
     let searchOpen = false;
-    let searchMatches: number[] = [];
+    let searchGeneration = 0;
+    let searchMatches: SearchMatch[] = [];
     let searchCursor = -1;
+    const pageRawTextCache = new Map<number, string>();
 
     const loadingTask = pdfjsLib.getDocument({
       data: new Uint8Array(file.arrayBuffer),
@@ -263,10 +329,92 @@ export const pdfAdapter: ViewerAdapter = {
       );
     };
 
+    const applyPageSearchHighlights = (pageNum: number, scrollCurrent: boolean): void => {
+      const wrap = pageContainers[pageNum - 1];
+      if (!wrap) return;
+      const textLayerDiv = wrap.querySelector('.cz-pdf-textlayer') as HTMLElement | null;
+      if (!textLayerDiv) return;
+
+      clearHighlightsInLayer(textLayerDiv);
+
+      const matchesOnPage = searchMatches.filter((m) => m.pageNum === pageNum);
+      if (matchesOnPage.length === 0) return;
+
+      const textSegments = collectTextNodes(textLayerDiv);
+      if (textSegments.length === 0) return;
+
+      const activeMatch = searchCursor >= 0 ? searchMatches[searchCursor] : null;
+      const firstMarkElements: HTMLElement[] = [];
+
+      // Collect character-level wrappers per Text node, applied backwards so offsets stay exact
+      const slicesByNode = new Map<
+        Text,
+        Array<{ localStart: number; localEnd: number; isCurrent: boolean }>
+      >();
+
+      for (const match of matchesOnPage) {
+        const isCurrent = activeMatch?.matchIndex === match.matchIndex;
+        for (const seg of textSegments) {
+          if (seg.end <= match.start || seg.start >= match.end) continue;
+          const localStart = Math.max(0, match.start - seg.start);
+          const localEnd = Math.min(seg.end - seg.start, match.end - seg.start);
+          if (localEnd <= localStart) continue;
+          const list = slicesByNode.get(seg.node) ?? [];
+          list.push({ localStart, localEnd, isCurrent });
+          slicesByNode.set(seg.node, list);
+        }
+      }
+
+      for (const [textNode, slices] of slicesByNode.entries()) {
+        const parent = textNode.parentNode;
+        const full = textNode.nodeValue ?? '';
+        if (!parent || slices.length === 0) continue;
+
+        slices.sort((a, b) => a.localStart - b.localStart);
+        const frag = doc.createDocumentFragment();
+        let cursor = 0;
+
+        for (const slice of slices) {
+          if (slice.localStart > cursor) {
+            frag.appendChild(doc.createTextNode(full.slice(cursor, slice.localStart)));
+          }
+          const mark = doc.createElement('mark');
+          mark.className = slice.isCurrent
+            ? 'cz-pdf-highlight cz-pdf-highlight-current'
+            : 'cz-pdf-highlight';
+          mark.textContent = full.slice(slice.localStart, slice.localEnd);
+          frag.appendChild(mark);
+          if (slice.isCurrent) firstMarkElements.push(mark);
+          cursor = Math.max(cursor, slice.localEnd);
+        }
+        if (cursor < full.length) {
+          frag.appendChild(doc.createTextNode(full.slice(cursor)));
+        }
+        parent.replaceChild(frag, textNode);
+      }
+
+      if (scrollCurrent && firstMarkElements[0] && typeof firstMarkElements[0].scrollIntoView === 'function') {
+        firstMarkElements[0].scrollIntoView({ behavior: 'auto', block: 'center' });
+      }
+    };
+
+    const refreshAllRenderedHighlights = (scrollPageNum?: number) => {
+      for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
+        if (pageContainers[pageNum - 1]?.querySelector('.cz-pdf-textlayer')) {
+          applyPageSearchHighlights(pageNum, pageNum === scrollPageNum);
+        }
+      }
+    };
+
     const renderPage = async (pageNum: number): Promise<void> => {
       if (destroyed) return;
       const key = `${scale}:${rotation}`;
-      if (renderedKey.get(pageNum) === key) return;
+      if (renderedKey.get(pageNum) === key) {
+        if (searchMatches.length > 0) {
+          applyPageSearchHighlights(pageNum, false);
+        }
+        return;
+      }
 
       const wrap = pageContainers[pageNum - 1];
       if (!wrap) return;
@@ -308,6 +456,12 @@ export const pdfAdapter: ViewerAdapter = {
       if (!destroyed && typeof pdfjsLib.TextLayer === 'function') {
         try {
           const textContent = await page.getTextContent();
+          if (!pageRawTextCache.has(pageNum)) {
+            pageRawTextCache.set(
+              pageNum,
+              textContent.items.map((item) => item.str ?? '').join('')
+            );
+          }
           const textLayer = new pdfjsLib.TextLayer({
             textContentSource: textContent as unknown as ConstructorParameters<
               typeof pdfjsLib.TextLayer
@@ -318,6 +472,10 @@ export const pdfAdapter: ViewerAdapter = {
             >[0]['viewport'],
           });
           await textLayer.render();
+          if (!destroyed && searchMatches.length > 0) {
+            const activeMatch = searchCursor >= 0 ? searchMatches[searchCursor] : null;
+            applyPageSearchHighlights(pageNum, activeMatch?.pageNum === pageNum);
+          }
         } catch {
           // Non-fatal: canvas remains visible even if text layer fails
         }
@@ -326,16 +484,16 @@ export const pdfAdapter: ViewerAdapter = {
       renderedKey.set(pageNum, key);
     };
 
-    const jumpToPage = (pageNum: number) => {
+    const jumpToPage = (pageNum: number): Promise<void> => {
       const target = Math.min(Math.max(1, pageNum), totalPages);
       currentPage = target;
       const el = pageContainers[target - 1];
       if (el && typeof el.scrollIntoView === 'function') {
         el.scrollIntoView({ behavior: 'auto', block: 'start' });
       }
-      void renderPage(target);
       updateStatus();
       syncActions();
+      return renderPage(target);
     };
 
     const rerenderVisible = () => {
@@ -369,49 +527,96 @@ export const pdfAdapter: ViewerAdapter = {
       }
     };
 
+    const getPageSearchText = async (pageNum: number): Promise<string> => {
+      const cached = pageRawTextCache.get(pageNum);
+      if (cached !== undefined) return cached;
+      const page = await pdfDoc.getPage(pageNum);
+      const content = await page.getTextContent();
+      const joined = content.items.map((item) => item.str ?? '').join('');
+      pageRawTextCache.set(pageNum, joined);
+      return joined;
+    };
+
+    const focusCurrentMatch = async () => {
+      if (searchMatches.length === 0 || searchCursor < 0) return;
+      const active = searchMatches[searchCursor];
+      searchStats.textContent = `${searchCursor + 1} / ${searchMatches.length}`;
+      await jumpToPage(active.pageNum);
+      refreshAllRenderedHighlights(active.pageNum);
+    };
+
     const runSearch = async () => {
-      const query = searchInput.value.trim().toLowerCase();
+      const token = ++searchGeneration;
+      const rawQuery = searchInput.value;
+      const normalizedQuery = normalizeForSearch(rawQuery).text.trim();
       searchMatches = [];
       searchCursor = -1;
       for (const el of pageContainers) el.classList.remove('cz-pdf-search-hit');
+      refreshAllRenderedHighlights();
 
-      if (!query) {
+      if (!normalizedQuery) {
         searchStats.textContent = '';
         return;
       }
 
+      let matchIndex = 0;
       for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
-        if (destroyed) return;
-        const page = await pdfDoc.getPage(pageNum);
-        const content = await page.getTextContent();
-        const combined = content.items
-          .map((item) => item.str ?? '')
-          .join(' ')
-          .toLowerCase();
-        if (combined.includes(query)) {
-          searchMatches.push(pageNum);
+        if (destroyed || token !== searchGeneration) return;
+        const pageStr = await getPageSearchText(pageNum);
+        if (destroyed || token !== searchGeneration) return;
+
+        const { text: normText, normToOrig } = normalizeForSearch(pageStr);
+        let searchFrom = 0;
+        let pageHasHit = false;
+
+        while (searchFrom <= normText.length - normalizedQuery.length) {
+          const hitPos = normText.indexOf(normalizedQuery, searchFrom);
+          if (hitPos === -1) break;
+          const origStart = normToOrig[hitPos];
+          const origLastChar = normToOrig[hitPos + normalizedQuery.length - 1];
+          searchMatches.push({
+            pageNum,
+            matchIndex: matchIndex++,
+            start: origStart,
+            end: origLastChar + 1,
+          });
+          pageHasHit = true;
+          searchFrom = hitPos + normalizedQuery.length;
+        }
+
+        if (pageHasHit) {
           pageContainers[pageNum - 1]?.classList.add('cz-pdf-search-hit');
         }
       }
+
+      if (destroyed || token !== searchGeneration) return;
 
       if (searchMatches.length === 0) {
         searchStats.textContent = '0 matches';
         return;
       }
       searchCursor = 0;
-      searchStats.textContent = `1 / ${searchMatches.length} pages`;
-      jumpToPage(searchMatches[0]);
+      await focusCurrentMatch();
     };
 
     const stepSearch = (delta: number) => {
       if (searchMatches.length === 0) return;
       searchCursor = (searchCursor + delta + searchMatches.length) % searchMatches.length;
-      searchStats.textContent = `${searchCursor + 1} / ${searchMatches.length} pages`;
-      jumpToPage(searchMatches[searchCursor]);
+      void focusCurrentMatch();
     };
 
     searchInput.addEventListener('input', () => {
       void runSearch();
+    });
+    searchInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        stepSearch(e.shiftKey ? -1 : 1);
+      } else if (e.key === 'Escape') {
+        searchOpen = false;
+        searchBar.hidden = true;
+        syncActions();
+      }
     });
     searchPrev.addEventListener('click', () => stepSearch(-1));
     searchNext.addEventListener('click', () => stepSearch(1));
@@ -442,7 +647,7 @@ export const pdfAdapter: ViewerAdapter = {
           void (async () => {
             const targetPage = await resolveDestinationPage(item.dest);
             if (targetPage !== null) {
-              jumpToPage(targetPage);
+              void jumpToPage(targetPage);
             }
           })();
         });
@@ -475,13 +680,17 @@ export const pdfAdapter: ViewerAdapter = {
           id: 'pdf-prev',
           label: 'Prev',
           disabled: currentPage <= 1,
-          onClick: () => jumpToPage(currentPage - 1),
+          onClick: () => {
+            void jumpToPage(currentPage - 1);
+          },
         },
         {
           id: 'pdf-next',
           label: `Next (${currentPage}/${totalPages})`,
           disabled: currentPage >= totalPages,
-          onClick: () => jumpToPage(currentPage + 1),
+          onClick: () => {
+            void jumpToPage(currentPage + 1);
+          },
         },
         { kind: 'divider', id: 'pdf-div-1' },
         {
@@ -603,7 +812,7 @@ export const pdfAdapter: ViewerAdapter = {
     updateStatus();
     await renderPage(currentPage);
     if (initialTarget) {
-      jumpToPage(initialTarget);
+      await jumpToPage(initialTarget);
     }
 
     return {

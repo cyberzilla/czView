@@ -290,4 +290,138 @@ describe('pdfAdapter', () => {
     mounted.destroy();
     vi.unstubAllGlobals();
   });
+
+  it('highlights individual and cross-span PDF search matches in TextLayer and steps through every match', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
+      {} as unknown as CanvasRenderingContext2D
+    );
+
+    const page1Items = [
+      { str: 'Quarte', hasEOL: false, transform: [1, 0, 0, 1, 10, 100], width: 30, height: 12 },
+      { str: 'rly report and another quarterly summary', hasEOL: true, transform: [1, 0, 0, 1, 40, 100], width: 120, height: 12 },
+    ];
+    const page2Items = [
+      { str: 'Quarterly', hasEOL: false, transform: [1, 0, 0, 1, 10, 100], width: 45, height: 12 },
+      { str: 'Review', hasEOL: false, transform: [1, 0, 0, 1, 65, 100], width: 35, height: 12 },
+    ];
+
+    // Override mock TextLayer locally to populate realistic spans matching items
+    const pdfjsLib = await import('pdfjs-dist');
+    const OrigTextLayer = pdfjsLib.TextLayer;
+    (pdfjsLib as unknown as { TextLayer: unknown }).TextLayer = class {
+      #container: HTMLElement;
+      #source: { items: Array<{ str?: string; hasEOL?: boolean }> };
+      constructor(opts: { container: HTMLElement; textContentSource: { items: Array<{ str?: string; hasEOL?: boolean }> } }) {
+        this.#container = opts.container;
+        this.#source = opts.textContentSource;
+      }
+      async render() {
+        for (const item of this.#source.items) {
+          if (item.str) {
+            const span = this.#container.ownerDocument.createElement('span');
+            span.textContent = item.str;
+            this.#container.appendChild(span);
+          }
+          if (item.hasEOL) {
+            this.#container.appendChild(this.#container.ownerDocument.createElement('br'));
+          }
+        }
+      }
+      cancel() {}
+    };
+
+    const fakeDoc = {
+      numPages: 2,
+      getPage: vi.fn(async (pageNum: number) => ({
+        getViewport: ({ scale, rotation = 0 }: { scale: number; rotation?: number }) => ({
+          width: 600 * scale,
+          height: 800 * scale,
+          scale,
+          rotation,
+        }),
+        render: () => ({ promise: Promise.resolve(), cancel: vi.fn() }),
+        getTextContent: async () => ({ items: pageNum === 1 ? page1Items : page2Items }),
+      })),
+      getOutline: vi.fn(async () => null),
+      destroy: vi.fn(async () => undefined),
+    };
+
+    mockState.getDocument.mockReturnValue({
+      promise: Promise.resolve(fakeDoc),
+      onPassword: null,
+      destroy: vi.fn(),
+    });
+
+    const container = document.createElement('main');
+    let actions: { id: string; onClick: () => void }[] = [];
+
+    const mounted = await pdfAdapter.mount(
+      container,
+      {
+        url: 'https://example.com/search.pdf',
+        fragment: '',
+        filename: 'search.pdf',
+        contentType: 'application/pdf',
+        format: 'pdf',
+        byteLength: 1024,
+        arrayBuffer: new Uint8Array([37, 80, 68, 70]).buffer,
+      },
+      {
+        settings: { ...DEFAULT_SETTINGS, pdfDefaultZoom: '100' },
+        onStatusChange: () => {},
+        onHeaderActions: (list) => {
+          actions = list.filter((a) => a.kind !== 'divider') as typeof actions;
+        },
+      }
+    );
+
+    actions.find((a) => a.id === 'pdf-find')?.onClick();
+    const searchInput = container.querySelector('.cz-subbar input[type="search"]') as HTMLInputElement;
+    searchInput.value = 'quarterly';
+    searchInput.dispatchEvent(new Event('input'));
+
+    await vi.waitFor(() => {
+      const stats = container.querySelector('.cz-subbar .cz-muted-text')?.textContent;
+      expect(stats).toBe('1 / 3');
+    });
+
+    // Page 1 has 2 matches (one split across span 0 + span 1, one inside span 1) -> 3 <mark> pieces
+    const page1Marks = container.querySelectorAll('[data-page-number="1"] mark.cz-pdf-highlight');
+    expect(page1Marks.length).toBeGreaterThanOrEqual(3);
+    expect(
+      container.querySelectorAll('[data-page-number="1"] mark.cz-pdf-highlight-current').length
+    ).toBe(2);
+
+    // Next steps to match 2 on page 1 (not skipping page 1!)
+    const nextBtn = Array.from(container.querySelectorAll('.cz-subbar button')).find(
+      (b) => b.textContent === 'Next'
+    ) as HTMLButtonElement;
+    nextBtn.click();
+    await vi.waitFor(() => {
+      expect(container.querySelector('.cz-subbar .cz-muted-text')?.textContent).toBe('2 / 3');
+    });
+    expect(
+      container.querySelector('[data-page-number="1"] mark.cz-pdf-highlight-current')?.textContent
+    ).toBe('quarterly');
+
+    // Next steps to match 3 on page 2 and paints highlight after page 2 renders
+    nextBtn.click();
+    await vi.waitFor(() => {
+      expect(container.querySelector('.cz-subbar .cz-muted-text')?.textContent).toBe('3 / 3');
+      expect(
+        container.querySelectorAll('[data-page-number="2"] mark.cz-pdf-highlight-current').length
+      ).toBe(1);
+    });
+
+    // Re-rendering via zoom preserves highlights on rendered pages
+    actions.find((a) => a.id === 'pdf-zoom-in')?.onClick();
+    await vi.waitFor(() => {
+      expect(
+        container.querySelectorAll('[data-page-number="2"] mark.cz-pdf-highlight-current').length
+      ).toBe(1);
+    });
+
+    mounted.destroy();
+    (pdfjsLib as unknown as { TextLayer: unknown }).TextLayer = OrigTextLayer;
+  });
 });
