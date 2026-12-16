@@ -1,0 +1,29 @@
+{
+  "name": "czview",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Default Chromium MV3 file viewer extension for direct HTTP/HTTPS file links.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "icons": "node scripts/generate-icons.mjs"
+  },
+  "dependencies": {
+    "dompurify": "^3.2.4",
+    "highlight.js": "^11.11.1",
+    "marked": "^15.0.7",
+    "pdfjs-dist": "^5.2.133"
+  },
+  "devDependencies": {
+    "@crxjs/vite-plugin": "^2.0.0",
+    "@types/node": "^26.6.12",
+    "chrome-types": "^0.1.300",
+    "jsdom": "^26.0.0",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.0",
+    "vitest": "^3.0.9"
+  }
+}
