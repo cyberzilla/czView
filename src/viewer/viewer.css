@@ -392,6 +392,9 @@ body {
 }
 
 .cz-json-shell {
+  --cz-json-line-pad-left: 2px;
+  --cz-json-icon-size: 21px;
+  --cz-json-guide-width: 1px;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -412,16 +415,19 @@ body {
 }
 
 .cz-json-children {
-  margin-left: 9px;
-  padding-left: 12px;
-  border-left: 1px solid var(--cz-border);
+  /* Center the 1px guide line exactly at padLeft + iconSize / 2 (2 + 10.5 = 12.5px -> 12px..13px) */
+  margin-left: calc(
+    var(--cz-json-line-pad-left) + (var(--cz-json-icon-size) - var(--cz-json-guide-width)) / 2
+  );
+  padding-left: 11px;
+  border-left: var(--cz-json-guide-width) solid var(--cz-border);
 }
 
 .cz-json-line {
   display: inline-flex;
   align-items: flex-start;
   gap: 6px;
-  padding: 2px 6px 2px 2px;
+  padding: 2px 6px 2px var(--cz-json-line-pad-left);
   border-radius: 5px;
   max-width: 100%;
 }
@@ -435,8 +441,8 @@ body {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  width: 20px;
-  height: 20px;
+  width: var(--cz-json-icon-size);
+  height: var(--cz-json-icon-size);
   padding: 0;
   border: none;
   border-radius: 4px;
@@ -464,8 +470,8 @@ body {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  width: 20px;
-  height: 20px;
+  width: var(--cz-json-icon-size);
+  height: var(--cz-json-icon-size);
   color: var(--cz-border);
 }
 

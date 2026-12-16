@@ -52,8 +52,8 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 function createChevronIcon(doc: Document): SVGSVGElement {
   const svg = doc.createElementNS(SVG_NS, 'svg');
   svg.setAttribute('viewBox', '0 0 16 16');
-  svg.setAttribute('width', '14');
-  svg.setAttribute('height', '14');
+  svg.setAttribute('width', '15');
+  svg.setAttribute('height', '15');
   svg.setAttribute('aria-hidden', 'true');
   svg.classList.add('cz-json-chevron');
 
@@ -76,8 +76,8 @@ function createLeafSpacer(doc: Document): HTMLElement {
 
   const svg = doc.createElementNS(SVG_NS, 'svg');
   svg.setAttribute('viewBox', '0 0 16 16');
-  svg.setAttribute('width', '12');
-  svg.setAttribute('height', '12');
+  svg.setAttribute('width', '13');
+  svg.setAttribute('height', '13');
   svg.classList.add('cz-json-leaf-dot');
 
   const circle = doc.createElementNS(SVG_NS, 'circle');
