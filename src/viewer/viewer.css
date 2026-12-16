@@ -515,3 +515,75 @@ body {
 .cz-img-source {
   padding: 18px;
 }
+
+.cz-md-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.cz-md-host {
+  flex: 1 1 auto;
+  overflow: auto;
+  padding: 24px 20px;
+}
+
+.cz-markdown-body {
+  max-width: 840px;
+  margin: 0 auto;
+  background: var(--cz-surface);
+  border: 1px solid var(--cz-border);
+  border-radius: 10px;
+  padding: 28px 34px;
+  line-height: 1.65;
+  font-size: 15px;
+}
+
+.cz-markdown-body h1,
+.cz-markdown-body h2,
+.cz-markdown-body h3 {
+  border-bottom: 1px solid var(--cz-border);
+  padding-bottom: 6px;
+  margin-top: 24px;
+}
+
+.cz-markdown-body pre {
+  background: var(--cz-surface-alt);
+  border: 1px solid var(--cz-border);
+  border-radius: 8px;
+  padding: 12px 14px;
+  overflow: auto;
+  font-family: var(--cz-mono);
+  font-size: 13px;
+}
+
+.cz-markdown-body code {
+  font-family: var(--cz-mono);
+  font-size: 0.9em;
+}
+
+.cz-markdown-body table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 14px 0;
+}
+
+.cz-markdown-body th,
+.cz-markdown-body td {
+  border: 1px solid var(--cz-border);
+  padding: 6px 10px;
+  text-align: left;
+}
+
+.cz-markdown-body blockquote {
+  margin: 14px 0;
+  padding: 4px 14px;
+  border-left: 4px solid var(--cz-accent);
+  color: var(--cz-muted);
+}
+
+.cz-md-raw {
+  max-width: 960px;
+  margin: 0 auto;
+}
