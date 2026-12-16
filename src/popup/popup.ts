@@ -1,1 +1,169 @@
-export const POPUP_STUB = true;
+import type { ViewerFormat, ViewerSettings } from '../shared/types';
+import { FORMAT_ORDER } from '../shared/formats';
+import { getSettings, saveSettings, toggleDomainExclusion } from '../shared/settings';
+import { normalizeDomain, parseViewerLocation } from '../shared/url';
+
+const FORMAT_LABELS: Record<ViewerFormat, string> = {
+  pdf: 'PDF',
+  json: 'JSON',
+  image: 'Images & SVG',
+  markdown: 'Markdown',
+  table: 'CSV / TSV',
+  text: 'Code & Text',
+};
+
+export interface ActiveTabTarget {
+  domain: string;
+  targetUrl: string;
+  isViewerTab: boolean;
+}
+
+export function resolveActiveTabTarget(
+  tabUrl: string | undefined,
+  viewerBaseUrl: string
+): ActiveTabTarget | null {
+  if (!tabUrl) return null;
+
+  if (tabUrl.startsWith(viewerBaseUrl)) {
+    const parsed = parseViewerLocation(tabUrl);
+    if (!parsed) return null;
+    const domain = normalizeDomain(parsed.src);
+    if (!domain) return null;
+    return { domain, targetUrl: parsed.src, isViewerTab: true };
+  }
+
+  const domain = normalizeDomain(tabUrl);
+  if (!domain) return null;
+  return { domain, targetUrl: tabUrl, isViewerTab: false };
+}
+
+export async function initPopup(doc: Document = document): Promise<void> {
+  const root = doc.getElementById('popup-root');
+  if (!root) return;
+
+  let settings: ViewerSettings = await getSettings();
+  const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const viewerBaseUrl = chrome.runtime.getURL('src/viewer/viewer.html');
+  const activeTarget = resolveActiveTabTarget(activeTab?.url, viewerBaseUrl);
+
+  const render = () => {
+    root.textContent = '';
+
+    const header = doc.createElement('div');
+    header.className = 'cz-pop-header';
+
+    const title = doc.createElement('h1');
+    title.className = 'cz-pop-title';
+    title.textContent = 'czView';
+
+    const enabledLabel = doc.createElement('label');
+    enabledLabel.className = 'cz-pop-check';
+    const enabledCheck = doc.createElement('input');
+    enabledCheck.type = 'checkbox';
+    enabledCheck.checked = settings.enabled;
+    enabledCheck.dataset.role = 'global-enabled';
+    enabledCheck.addEventListener('change', () => {
+      void (async () => {
+        settings = await saveSettings({ enabled: enabledCheck.checked });
+        render();
+      })();
+    });
+    const enabledText = doc.createElement('span');
+    enabledText.textContent = settings.enabled ? 'Active' : 'Paused';
+    enabledLabel.append(enabledCheck, enabledText);
+    header.append(title, enabledLabel);
+    root.appendChild(header);
+
+    if (activeTarget) {
+      const siteSection = doc.createElement('div');
+      siteSection.className = 'cz-pop-section';
+      const isExcluded = settings.excludedDomains.includes(activeTarget.domain);
+
+      const siteBtn = doc.createElement('button');
+      siteBtn.type = 'button';
+      siteBtn.className = 'cz-pop-btn';
+      siteBtn.dataset.role = 'toggle-site';
+      siteBtn.textContent = isExcluded
+        ? `Resume on ${activeTarget.domain}`
+        : `Pause on ${activeTarget.domain}`;
+      siteBtn.addEventListener('click', () => {
+        void (async () => {
+          settings = await toggleDomainExclusion(activeTarget.domain);
+          render();
+        })();
+      });
+      siteSection.appendChild(siteBtn);
+
+      if (activeTarget.isViewerTab && typeof activeTab?.id === 'number') {
+        const rawBtn = doc.createElement('button');
+        rawBtn.type = 'button';
+        rawBtn.className = 'cz-pop-btn';
+        rawBtn.dataset.role = 'open-raw-tab';
+        rawBtn.textContent = 'Open This File Raw';
+        rawBtn.addEventListener('click', () => {
+          void chrome.runtime.sendMessage({
+            type: 'OPEN_RAW_BYPASS',
+            url: activeTarget.targetUrl,
+            tabId: activeTab.id,
+          });
+        });
+        siteSection.appendChild(rawBtn);
+      }
+
+      root.appendChild(siteSection);
+    }
+
+    const formatsSection = doc.createElement('div');
+    formatsSection.className = 'cz-pop-section';
+    const formatsTitle = doc.createElement('div');
+    formatsTitle.className = 'cz-pop-row';
+    formatsTitle.textContent = 'Intercepted Formats';
+    formatsSection.appendChild(formatsTitle);
+
+    const grid = doc.createElement('div');
+    grid.className = 'cz-pop-formats';
+    for (const format of FORMAT_ORDER) {
+      const label = doc.createElement('label');
+      label.className = 'cz-pop-check';
+      const checkbox = doc.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.checked = settings.formats[format];
+      checkbox.dataset.format = format;
+      checkbox.addEventListener('change', () => {
+        void (async () => {
+          settings = await saveSettings({
+            formats: { ...settings.formats, [format]: checkbox.checked },
+          });
+          render();
+        })();
+      });
+      const text = doc.createElement('span');
+      text.textContent = FORMAT_LABELS[format];
+      label.append(checkbox, text);
+      grid.appendChild(label);
+    }
+    formatsSection.appendChild(grid);
+    root.appendChild(formatsSection);
+
+    const footer = doc.createElement('div');
+    footer.className = 'cz-pop-footer';
+    const status = doc.createElement('span');
+    status.textContent = `${settings.excludedDomains.length} paused site(s)`;
+    const optionsBtn = doc.createElement('button');
+    optionsBtn.type = 'button';
+    optionsBtn.className = 'cz-pop-link';
+    optionsBtn.dataset.role = 'open-options';
+    optionsBtn.textContent = 'All Options';
+    optionsBtn.addEventListener('click', () => {
+      void chrome.runtime.openOptionsPage();
+    });
+    footer.append(status, optionsBtn);
+    root.appendChild(footer);
+  };
+
+  render();
+}
+
+if (typeof window !== 'undefined' && window.location.pathname.endsWith('/popup.html')) {
+  void initPopup();
+}
