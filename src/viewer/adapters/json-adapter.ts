@@ -47,6 +47,50 @@ function getValueType(value: unknown): string {
   return typeof value;
 }
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function createChevronIcon(doc: Document): SVGSVGElement {
+  const svg = doc.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('width', '14');
+  svg.setAttribute('height', '14');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.classList.add('cz-json-chevron');
+
+  const path = doc.createElementNS(SVG_NS, 'path');
+  path.setAttribute('d', 'M6 4l4 4-4 4');
+  path.setAttribute('fill', 'none');
+  path.setAttribute('stroke', 'currentColor');
+  path.setAttribute('stroke-width', '1.8');
+  path.setAttribute('stroke-linecap', 'round');
+  path.setAttribute('stroke-linejoin', 'round');
+
+  svg.appendChild(path);
+  return svg;
+}
+
+function createLeafSpacer(doc: Document): HTMLElement {
+  const spacer = doc.createElement('span');
+  spacer.className = 'cz-json-spacer';
+  spacer.setAttribute('aria-hidden', 'true');
+
+  const svg = doc.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('width', '12');
+  svg.setAttribute('height', '12');
+  svg.classList.add('cz-json-leaf-dot');
+
+  const circle = doc.createElementNS(SVG_NS, 'circle');
+  circle.setAttribute('cx', '8');
+  circle.setAttribute('cy', '8');
+  circle.setAttribute('r', '2');
+  circle.setAttribute('fill', 'currentColor');
+
+  svg.appendChild(circle);
+  spacer.appendChild(svg);
+  return spacer;
+}
+
 function renderRawBlock(doc: Document, text: string): HTMLElement {
   const pre = doc.createElement('pre');
   pre.className = 'cz-code-raw';
@@ -207,12 +251,20 @@ export const jsonAdapter: ViewerAdapter = {
         const entries = Array.isArray(value)
           ? value.map((item, idx) => [idx, item] as [number, unknown])
           : Object.entries(value as Record<string, unknown>);
+        const hasChildren = entries.length > 0;
 
-        toggleBtn = doc.createElement('button');
-        toggleBtn.type = 'button';
-        toggleBtn.className = 'cz-json-toggle';
-        toggleBtn.textContent = shouldOpenInitially ? '▾' : '▸';
-        line.appendChild(toggleBtn);
+        if (hasChildren) {
+          toggleBtn = doc.createElement('button');
+          toggleBtn.type = 'button';
+          toggleBtn.className = 'cz-json-toggle';
+          toggleBtn.setAttribute('aria-expanded', String(shouldOpenInitially));
+          toggleBtn.setAttribute('aria-label', shouldOpenInitially ? 'Collapse node' : 'Expand node');
+          toggleBtn.title = shouldOpenInitially ? 'Collapse' : 'Expand';
+          toggleBtn.appendChild(createChevronIcon(doc));
+          line.appendChild(toggleBtn);
+        } else {
+          line.appendChild(createLeafSpacer(doc));
+        }
 
         if (keyLabel !== null) {
           const keyEl = doc.createElement('span');
@@ -228,51 +280,54 @@ export const jsonAdapter: ViewerAdapter = {
           : `{${entries.length}}`;
         line.appendChild(summary);
 
-        childrenHost = doc.createElement('div');
-        childrenHost.className = 'cz-json-children';
-        childrenHost.hidden = !shouldOpenInitially;
+        if (hasChildren) {
+          childrenHost = doc.createElement('div');
+          childrenHost.className = 'cz-json-children';
+          childrenHost.hidden = !shouldOpenInitially;
 
-        const populateChildren = () => {
-          if (populated || !childrenHost) return;
-          populated = true;
-          for (const [childKey, childVal] of entries) {
-            if (
-              needle &&
-              !selfOrAncestorMatched &&
-              !String(childKey).toLowerCase().includes(needle) &&
-              !filterJsonValue(childVal, needle)
-            ) {
-              continue;
+          const populateChildren = () => {
+            if (populated || !childrenHost) return;
+            populated = true;
+            for (const [childKey, childVal] of entries) {
+              if (
+                needle &&
+                !selfOrAncestorMatched &&
+                !String(childKey).toLowerCase().includes(needle) &&
+                !filterJsonValue(childVal, needle)
+              ) {
+                continue;
+              }
+              childrenHost.appendChild(
+                buildNodeElement(
+                  childKey,
+                  childVal,
+                  [...segments, childKey],
+                  depth + 1,
+                  selfOrAncestorMatched
+                )
+              );
             }
-            childrenHost.appendChild(
-              buildNodeElement(
-                childKey,
-                childVal,
-                [...segments, childKey],
-                depth + 1,
-                selfOrAncestorMatched
-              )
-            );
-          }
-        };
+          };
 
-        if (shouldOpenInitially) {
-          populateChildren();
-        }
-
-        toggleBtn.addEventListener('click', () => {
-          if (!childrenHost || !toggleBtn) return;
-          const nextHidden = !childrenHost.hidden;
-          childrenHost.hidden = nextHidden;
-          toggleBtn.textContent = nextHidden ? '▸' : '▾';
-          if (!nextHidden) {
+          if (shouldOpenInitially) {
             populateChildren();
           }
-        });
+
+          toggleBtn?.addEventListener('click', () => {
+            if (!childrenHost || !toggleBtn) return;
+            const nextHidden = !childrenHost.hidden;
+            const isOpen = !nextHidden;
+            childrenHost.hidden = nextHidden;
+            toggleBtn.setAttribute('aria-expanded', String(isOpen));
+            toggleBtn.setAttribute('aria-label', isOpen ? 'Collapse node' : 'Expand node');
+            toggleBtn.title = isOpen ? 'Collapse' : 'Expand';
+            if (isOpen) {
+              populateChildren();
+            }
+          });
+        }
       } else {
-        const spacer = doc.createElement('span');
-        spacer.className = 'cz-json-spacer';
-        line.appendChild(spacer);
+        line.appendChild(createLeafSpacer(doc));
 
         if (keyLabel !== null) {
           const keyEl = doc.createElement('span');

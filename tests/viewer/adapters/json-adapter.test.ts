@@ -76,6 +76,63 @@ describe('jsonAdapter', () => {
     mounted.destroy();
   });
 
+  it('renders crisp SVG chevron toggle icons with aria-expanded sync and omits toggle on empty containers', () => {
+    const container = document.createElement('main');
+    const payload = JSON.stringify({
+      emptyObj: {},
+      emptyArr: [],
+      branch: { nested: { leaf: 'ok' } },
+    });
+
+    const mounted = jsonAdapter.mount(
+      container,
+      {
+        url: 'https://api.example.com/icons.json',
+        fragment: '',
+        filename: 'icons.json',
+        contentType: 'application/json',
+        format: 'json',
+        byteLength: payload.length,
+        text: payload,
+      },
+      {
+        settings: DEFAULT_SETTINGS,
+        onStatusChange: () => {},
+        onHeaderActions: () => {},
+      }
+    ) as { destroy: () => void };
+
+    const toggles = Array.from(container.querySelectorAll('button.cz-json-toggle')) as HTMLButtonElement[];
+    // root (depth 0, open), branch (depth 1, open), nested (depth 2, closed) -> 3 toggles; emptyObj/emptyArr omitted
+    expect(toggles).toHaveLength(3);
+    expect(toggles.map((t) => t.getAttribute('aria-expanded'))).toEqual(['true', 'true', 'false']);
+    for (const toggle of toggles) {
+      expect(toggle.querySelector('svg.cz-json-chevron')).not.toBeNull();
+    }
+    expect(container.querySelectorAll('.cz-json-spacer')).toHaveLength(2);
+
+    // Toggle branch closed -> aria-expanded updates to 'false' and nested child hides
+    const branchToggle = toggles[1];
+    branchToggle.click();
+    expect(branchToggle.getAttribute('aria-expanded')).toBe('false');
+    const branchNode = branchToggle.closest('.cz-json-node') as HTMLElement;
+    expect((branchNode.querySelector('.cz-json-children') as HTMLElement).hidden).toBe(true);
+
+    // Toggle branch open again -> aria-expanded updates to 'true' and nested child becomes visible
+    branchToggle.click();
+    expect(branchToggle.getAttribute('aria-expanded')).toBe('true');
+    expect((branchNode.querySelector('.cz-json-children') as HTMLElement).hidden).toBe(false);
+
+    // Expand depth-2 "nested" node -> populates leaf child
+    const nestedToggle = toggles[2];
+    expect(nestedToggle.getAttribute('aria-expanded')).toBe('false');
+    nestedToggle.click();
+    expect(nestedToggle.getAttribute('aria-expanded')).toBe('true');
+    expect(branchNode.textContent).toContain('leaf');
+
+    mounted.destroy();
+  });
+
   it('collapses depth >= 1 on Collapse All, expands all on Expand All, keeps parent-key children visible in search, and shows Copy JSON feedback', async () => {
     const writeText = vi.fn(async () => undefined);
     Object.defineProperty(navigator, 'clipboard', {
