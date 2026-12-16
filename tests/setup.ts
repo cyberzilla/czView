@@ -203,6 +203,22 @@ Object.defineProperty(globalThis, 'chrome', {
   configurable: true,
 });
 
+if (typeof URL.createObjectURL !== 'function') {
+  Object.defineProperty(URL, 'createObjectURL', {
+    value: vi.fn(() => 'blob:mock-object-url'),
+    writable: true,
+    configurable: true,
+  });
+}
+
+if (typeof URL.revokeObjectURL !== 'function') {
+  Object.defineProperty(URL, 'revokeObjectURL', {
+    value: vi.fn(),
+    writable: true,
+    configurable: true,
+  });
+}
+
 beforeEach(() => {
   chromeMock._reset();
   vi.restoreAllMocks();
