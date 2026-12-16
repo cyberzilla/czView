@@ -587,3 +587,57 @@ body {
   max-width: 960px;
   margin: 0 auto;
 }
+
+.cz-table-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.cz-table-host {
+  flex: 1 1 auto;
+  overflow: auto;
+}
+
+.cz-table-raw {
+  padding: 16px;
+}
+
+.cz-data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.cz-data-table th,
+.cz-data-table td {
+  border-bottom: 1px solid var(--cz-border);
+  border-right: 1px solid var(--cz-border);
+  padding: 6px 10px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.cz-data-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--cz-surface);
+  z-index: 1;
+}
+
+.cz-th-sort {
+  border: none;
+  background: transparent;
+  color: var(--cz-text);
+  font-weight: 600;
+  font-size: 13px;
+  padding: 0;
+  cursor: pointer;
+}
+
+.cz-row-idx {
+  color: var(--cz-muted);
+  font-family: var(--cz-mono);
+  width: 48px;
+}
