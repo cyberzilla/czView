@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "czView — Default File Viewer",
-  "version": "0.1.0",
+  "version": "0.0.1",
   "description": "Clean default viewer for PDF, JSON, images, Markdown, CSV, and code opened from direct web links.",
   "minimum_chrome_version": "128",
   "icons": {

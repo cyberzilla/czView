@@ -1,12 +1,27 @@
 {
   "name": "czview",
-  "version": "0.1.0",
+  "version": "0.0.1",
   "private": true,
   "type": "module",
+  "license": "MIT",
+  "author": {
+    "name": "cyberzilla",
+    "url": "https://github.com/cyberzilla"
+  },
   "description": "Default Chromium MV3 file viewer extension for direct HTTP/HTTPS file links.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/cyberzilla/czView.git"
+  },
+  "homepage": "https://github.com/cyberzilla/czView#readme",
+  "bugs": {
+    "url": "https://github.com/cyberzilla/czView/issues"
+  },
   "scripts": {
     "dev": "vite",
+    "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
+    "package": "npm run build && node scripts/pack-extension.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "icons": "node scripts/generate-icons.mjs"

@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'feat/**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-and-pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Run unit & integration tests
+        run: npm test
+
+      - name: Build and package MV3 extension
+        run: |
+          npm run package
+          unzip -l release/czview-*-chrome.zip
+          cat release/SHA256SUMS.txt
+
+      - name: Upload packed extension artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: czview-extension-package
+          path: |
+            release/czview-*-chrome.zip
+            release/SHA256SUMS.txt
+          retention-days: 14
+          if-no-files-found: error
