@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { LottiePlayer } from 'lottie-web';
 import { DEFAULT_SETTINGS } from '../../../src/shared/settings';
 import {
+  createJsonAdapter,
   filterJsonValue,
   formatJsonPath,
   jsonAdapter,
@@ -274,5 +276,108 @@ describe('jsonAdapter', () => {
     );
     expect(hugeContainer.querySelector('[data-role="render-tree-anyway"]')).not.toBeNull();
     expect(hugeContainer.querySelector('pre.cz-code-raw')?.textContent).toBe(bigJson);
+  });
+
+  it('auto-opens Lottie JSON payloads in active Lottie player mode and supports Tree/Pretty/Raw switching', async () => {
+    const loadAnimation = vi.fn((cfg: Record<string, unknown>) => {
+      const container = cfg.container as HTMLElement;
+      container.appendChild(container.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'svg'));
+      (cfg.animationData as { layers?: unknown[] }).layers?.push({ leaked: true });
+      return {
+        currentFrame: 0,
+        play: vi.fn(),
+        pause: vi.fn(),
+        destroy: vi.fn(),
+        resize: vi.fn(),
+        goToAndStop: vi.fn(),
+        goToAndPlay: vi.fn(),
+        setSpeed: vi.fn(),
+        setDirection: vi.fn(),
+        setLoop: vi.fn(),
+        addEventListener: vi.fn(),
+      };
+    });
+    const destroyAnim = () => loadAnimation.mock.results[0]?.value.destroy;
+    const adapter = createJsonAdapter({
+      loadLottiePlayer: async () => ({ loadAnimation }) as unknown as LottiePlayer,
+    });
+
+    const container = document.createElement('main');
+    const formatLabels: string[] = [];
+    const statuses: string[] = [];
+    let actions: { id: string; label: string; active?: boolean; onClick: () => void }[] = [];
+    const lottiePayload = JSON.stringify({
+      v: '5.10.0',
+      fr: 30,
+      ip: 0,
+      op: 60,
+      w: 120,
+      h: 120,
+      layers: [{ ty: 4, nm: 'Dot' }],
+    });
+
+    const mounted = adapter.mount(
+      container,
+      {
+        url: 'https://cdn.example.com/loader.json',
+        fragment: '',
+        filename: 'loader.json',
+        contentType: 'application/json',
+        format: 'json',
+        byteLength: lottiePayload.length,
+        text: lottiePayload,
+      },
+      {
+        settings: DEFAULT_SETTINGS,
+        onFormatLabelChange: (label) => formatLabels.push(label),
+        onStatusChange: (s) => statuses.push(s),
+        onHeaderActions: (list) => {
+          actions = list.filter((a) => a.kind !== 'divider') as typeof actions;
+        },
+      }
+    ) as { destroy: () => void };
+
+    expect(formatLabels).toContain('Lottie');
+    expect(actions.find((a) => a.id === 'json-mode-lottie')?.active).toBe(true);
+
+    await vi.waitFor(() => {
+      expect(loadAnimation).toHaveBeenCalledTimes(1);
+    });
+    expect(container.querySelector('.cz-lottie-canvas svg')).not.toBeNull();
+    expect(statuses.at(-1)).toContain('Playing');
+
+    // Switching to Tree tears down Lottie cleanly and keeps original JSON untouched
+    actions.find((a) => a.id === 'json-mode-tree')?.onClick();
+    expect(destroyAnim()).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('.cz-json-node')).not.toBeNull();
+    expect(container.textContent).not.toContain('leaked');
+
+    // Oversize Lottie defaults to raw mode with Render Lottie Anyway
+    const oversizeContainer = document.createElement('main');
+    adapter.mount(
+      oversizeContainer,
+      {
+        url: 'https://cdn.example.com/huge-lottie.json',
+        fragment: '',
+        filename: 'huge-lottie.json',
+        contentType: 'application/json',
+        format: 'json',
+        byteLength: DEFAULT_SETTINGS.textRichLimitBytes + 100,
+        text: lottiePayload,
+      },
+      {
+        settings: DEFAULT_SETTINGS,
+        onStatusChange: () => {},
+        onHeaderActions: () => {},
+      }
+    );
+    const forceBtn = oversizeContainer.querySelector('[data-role="render-tree-anyway"]') as HTMLButtonElement;
+    expect(forceBtn.textContent).toBe('Render Lottie Anyway');
+    forceBtn.click();
+    await vi.waitFor(() => {
+      expect(loadAnimation).toHaveBeenCalledTimes(2);
+    });
+
+    mounted.destroy();
   });
 });

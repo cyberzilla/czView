@@ -65,6 +65,7 @@ export interface AdapterContext {
   settings: ViewerSettings;
   onStatusChange: (text: string) => void;
   onHeaderActions: (actions: ToolbarAction[]) => void;
+  onFormatLabelChange?: (label: string) => void;
 }
 
 export interface MountedAdapter {

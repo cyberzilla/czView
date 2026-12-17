@@ -1,7 +1,19 @@
-import type { AdapterContext, FileDescriptor, MountedAdapter, ViewerAdapter } from '../../shared/types';
+import type { LottiePlayer } from 'lottie-web';
+import type {
+  AdapterContext,
+  FileDescriptor,
+  MountedAdapter,
+  ToolbarAction,
+  ViewerAdapter,
+} from '../../shared/types';
 import { formatBytes } from '../components/toolbar';
+import { isLottiePayload, mountLottiePreview } from './lottie-preview';
 
-type JsonViewMode = 'tree' | 'pretty' | 'raw';
+type JsonViewMode = 'lottie' | 'tree' | 'pretty' | 'raw';
+
+export interface JsonAdapterDeps {
+  loadLottiePlayer?: () => Promise<LottiePlayer>;
+}
 
 const IDENTIFIER_RE = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 
@@ -98,30 +110,37 @@ function renderRawBlock(doc: Document, text: string): HTMLElement {
   return pre;
 }
 
-export const jsonAdapter: ViewerAdapter = {
-  format: 'json',
-  label: 'JSON',
-  mount(container: HTMLElement, file: FileDescriptor, ctx: AdapterContext): MountedAdapter {
-    const doc = container.ownerDocument;
-    const rawText = file.text ?? '';
-    let parsedData: unknown;
-    let parseError: string | null = null;
+export function createJsonAdapter(deps?: JsonAdapterDeps): ViewerAdapter {
+  return {
+    format: 'json',
+    label: 'JSON',
+    mount(container: HTMLElement, file: FileDescriptor, ctx: AdapterContext): MountedAdapter {
+      const doc = container.ownerDocument;
+      const rawText = file.text ?? '';
+      let parsedData: unknown;
+      let parseError: string | null = null;
 
-    try {
-      parsedData = JSON.parse(rawText);
-    } catch (err) {
-      parseError = err instanceof Error ? err.message : 'Invalid JSON payload.';
-    }
+      try {
+        parsedData = JSON.parse(rawText);
+      } catch (err) {
+        parseError = err instanceof Error ? err.message : 'Invalid JSON payload.';
+      }
 
-    const isOversize = (file.byteLength ?? rawText.length) > ctx.settings.textRichLimitBytes;
-    let mode: JsonViewMode = parseError || isOversize ? 'raw' : 'tree';
-    let forceRich = false;
-    let expansionMode: 'default' | 'all' | 'collapsed' = 'default';
-    let query = '';
-    let prettyCache: string | null = null;
-    let copyAllLabel = 'Copy JSON';
-    let copyAllTimer: ReturnType<typeof setTimeout> | null = null;
-    const buttonTimers = new WeakMap<HTMLButtonElement, ReturnType<typeof setTimeout>>();
+      const isLottie = parseError === null && isLottiePayload(parsedData);
+      if (isLottie) {
+        ctx.onFormatLabelChange?.('Lottie');
+      }
+
+      const isOversize = (file.byteLength ?? rawText.length) > ctx.settings.textRichLimitBytes;
+      let mode: JsonViewMode = parseError || isOversize ? 'raw' : isLottie ? 'lottie' : 'tree';
+      let forceRich = false;
+      let expansionMode: 'default' | 'all' | 'collapsed' = 'default';
+      let query = '';
+      let prettyCache: string | null = null;
+      let copyAllLabel = 'Copy JSON';
+      let copyAllTimer: ReturnType<typeof setTimeout> | null = null;
+      let mountedLottie: { destroy: () => void } | null = null;
+      const buttonTimers = new WeakMap<HTMLButtonElement, ReturnType<typeof setTimeout>>();
 
     const shell = doc.createElement('div');
     shell.className = 'cz-json-shell';
@@ -203,15 +222,17 @@ export const jsonAdapter: ViewerAdapter = {
         const notice = doc.createElement('div');
         notice.className = 'cz-notice';
         const msg = doc.createElement('span');
-        msg.textContent = `Large JSON (${formatBytes(file.byteLength)}) opened in raw mode to keep the tab responsive.`;
+        msg.textContent = isLottie
+          ? `Large Lottie JSON (${formatBytes(file.byteLength)}) opened in raw mode to keep the tab responsive.`
+          : `Large JSON (${formatBytes(file.byteLength)}) opened in raw mode to keep the tab responsive.`;
         const btn = doc.createElement('button');
         btn.type = 'button';
         btn.className = 'cz-btn cz-btn-primary';
         btn.dataset.role = 'render-tree-anyway';
-        btn.textContent = 'Render Tree Anyway';
+        btn.textContent = isLottie ? 'Render Lottie Anyway' : 'Render Tree Anyway';
         btn.addEventListener('click', () => {
           forceRich = true;
-          mode = 'tree';
+          mode = isLottie ? 'lottie' : 'tree';
           render();
         });
         notice.append(msg, btn);
@@ -386,7 +407,22 @@ export const jsonAdapter: ViewerAdapter = {
 
     const syncActions = () => {
       const canFormat = parseError === null;
-      ctx.onHeaderActions([
+      const actions: ToolbarAction[] = [];
+
+      if (isLottie) {
+        actions.push({
+          id: 'json-mode-lottie',
+          label: 'Lottie',
+          active: mode === 'lottie',
+          disabled: !canFormat,
+          onClick: () => {
+            mode = 'lottie';
+            render();
+          },
+        });
+      }
+
+      actions.push(
         {
           id: 'json-mode-tree',
           label: 'Tree',
@@ -421,15 +457,39 @@ export const jsonAdapter: ViewerAdapter = {
           id: 'json-copy-all',
           label: copyAllLabel,
           onClick: () => copyText(getVisibleRootPayload()),
-        },
-      ]);
+        }
+      );
+
+      ctx.onHeaderActions(actions);
     };
 
     const render = () => {
+      mountedLottie?.destroy();
+      mountedLottie = null;
+
       renderNotice();
       syncActions();
       searchBar.hidden = mode !== 'tree' || parseError !== null;
+      const isLottieMode = mode === 'lottie' && isLottie && parseError === null;
+      contentHost.className = isLottieMode
+        ? 'cz-json-content cz-json-content-lottie'
+        : 'cz-json-content';
       contentHost.textContent = '';
+
+      if (isLottieMode) {
+        mountedLottie = mountLottiePreview(contentHost, {
+          fileUrl: file.url,
+          data: parsedData as Record<string, unknown>,
+          byteLength: file.byteLength,
+          loadPlayer: deps?.loadLottiePlayer,
+          onFallbackMode: (nextMode) => {
+            mode = nextMode;
+            render();
+          },
+          onStatusChange: ctx.onStatusChange,
+        });
+        return;
+      }
 
       if (mode === 'raw' || parseError !== null) {
         contentHost.appendChild(renderRawBlock(doc, rawText));
@@ -449,7 +509,7 @@ export const jsonAdapter: ViewerAdapter = {
             : `${Object.keys(parsedData as Record<string, unknown>).length} keys`
           : typeof parsedData;
       ctx.onStatusChange(
-        `JSON · ${parseError ? 'Parse error' : rootCount} · ${formatBytes(file.byteLength)}`
+        `${isLottie ? 'Lottie JSON' : 'JSON'} · ${parseError ? 'Parse error' : rootCount} · ${formatBytes(file.byteLength)}`
       );
     };
 
@@ -472,6 +532,8 @@ export const jsonAdapter: ViewerAdapter = {
 
     return {
       destroy: () => {
+        mountedLottie?.destroy();
+        mountedLottie = null;
         if (copyAllTimer) {
           clearTimeout(copyAllTimer);
           copyAllTimer = null;
@@ -479,5 +541,8 @@ export const jsonAdapter: ViewerAdapter = {
         contentHost.textContent = '';
       },
     };
-  },
-};
+    },
+  };
+}
+
+export const jsonAdapter: ViewerAdapter = createJsonAdapter();

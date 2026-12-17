@@ -410,6 +410,15 @@ body {
   line-height: 1.55;
 }
 
+.cz-json-content.cz-json-content-lottie {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  font-family: var(--cz-sans);
+  min-height: 0;
+}
+
 .cz-json-node {
   margin-left: 0;
 }
@@ -569,7 +578,8 @@ body {
   cursor: grabbing;
 }
 
-.cz-img-stage[data-bg='checker'] {
+.cz-img-stage[data-bg='checker'],
+.cz-lottie-stage[data-bg='checker'] {
   background-color: #e2e8f0;
   background-image:
     linear-gradient(45deg, #cbd5e1 25%, transparent 25%),
@@ -580,12 +590,127 @@ body {
   background-position: 0 0, 0 10px, 10px -10px, -10px 0;
 }
 
-.cz-img-stage[data-bg='dark'] {
+.cz-img-stage[data-bg='dark'],
+.cz-lottie-stage[data-bg='dark'] {
   background: #0f172a;
 }
 
-.cz-img-stage[data-bg='light'] {
+.cz-img-stage[data-bg='light'],
+.cz-lottie-stage[data-bg='light'] {
   background: #ffffff;
+}
+
+.cz-lottie-shell {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
+}
+
+.cz-lottie-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  overflow: auto;
+  padding: 20px;
+}
+
+.cz-lottie-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--cz-muted);
+  font-size: 14px;
+  pointer-events: none;
+}
+
+.cz-lottie-loading[hidden] {
+  display: none;
+}
+
+.cz-lottie-canvas-wrap {
+  margin: auto;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.cz-lottie-canvas {
+  display: block;
+}
+
+.cz-lottie-canvas > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.cz-lottie-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  background: var(--cz-surface);
+  border-top: 1px solid var(--cz-border);
+  flex-shrink: 0;
+}
+
+.cz-lottie-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cz-lottie-timeline {
+  flex: 1 1 220px;
+  min-width: 180px;
+}
+
+.cz-lottie-scrubber {
+  flex: 1 1 auto;
+  min-width: 110px;
+  accent-color: var(--cz-accent);
+  cursor: pointer;
+}
+
+.cz-lottie-readout {
+  font-family: var(--cz-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--cz-muted);
+  white-space: nowrap;
+}
+
+.cz-lottie-btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  padding: 5px 8px;
+}
+
+.cz-lottie-icon {
+  display: block;
+}
+
+.cz-select {
+  border: 1px solid var(--cz-border);
+  background: var(--cz-surface-alt);
+  color: var(--cz-text);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.cz-select:focus-visible,
+.cz-btn:focus-visible {
+  outline: 2px solid var(--cz-accent);
+  outline-offset: 1px;
 }
 
 .cz-img-element {

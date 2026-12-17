@@ -207,6 +207,9 @@ export async function bootstrapViewer(
       onHeaderActions: (actions) => {
         toolbar.setActions(actions);
       },
+      onFormatLabelChange: (label) => {
+        toolbar.setMeta({ formatLabel: label });
+      },
     });
   };
 
