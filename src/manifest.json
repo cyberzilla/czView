@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "czView — Default File Viewer",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Default viewer for PDF, JSON, Lottie, images, Markdown, CSV, and code opened from direct web links or local files.",
   "minimum_chrome_version": "128",
   "icons": {

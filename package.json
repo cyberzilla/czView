@@ -1,6 +1,6 @@
 {
   "name": "czview",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -8,7 +8,7 @@
     "name": "cyberzilla",
     "url": "https://github.com/cyberzilla"
   },
-  "description": "Default Chromium MV3 file viewer extension for direct HTTP/HTTPS file links.",
+  "description": "Default Chromium MV3 file viewer extension for direct HTTP/HTTPS links and local files.",
   "repository": {
     "type": "git",
     "url": "https://github.com/cyberzilla/czView.git"
