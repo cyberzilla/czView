@@ -95,3 +95,15 @@ body {
   cursor: pointer;
   padding: 0;
 }
+
+.cz-pop-note {
+  font-size: 12px;
+  line-height: 1.45;
+  color: #b45309;
+}
+
+@media (prefers-color-scheme: dark) {
+  .cz-pop-note {
+    color: #fbbf24;
+  }
+}

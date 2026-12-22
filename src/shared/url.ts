@@ -9,6 +9,32 @@ export function isHttpUrl(raw: string): boolean {
   }
 }
 
+export function isFileUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === 'file:';
+  } catch {
+    return false;
+  }
+}
+
+export function isSupportedViewerUrl(raw: string): boolean {
+  return isHttpUrl(raw) || isFileUrl(raw);
+}
+
+export function stripUrlHash(rawUrl: string): string {
+  const idx = rawUrl.indexOf('#');
+  return idx === -1 ? rawUrl : rawUrl.slice(0, idx);
+}
+
+/**
+ * Normalizes a bypass/navigation target URL without fragment into a canonical ASCII URL string.
+ */
+export function canonicalizeTargetUrl(targetUrl: string): string {
+  const parsed = new URL(stripUrlHash(targetUrl));
+  return parsed.href.replace(/\|/g, '%7C').replace(/\^/g, '%5E');
+}
+
 export function parseViewerLocation(locationHref: string): ParsedViewerLocation | null {
   let parsedLocation: URL;
   try {
@@ -24,7 +50,7 @@ export function parseViewerLocation(locationHref: string): ParsedViewerLocation 
   if (!markerMatch) return null;
 
   let candidate = markerMatch[1];
-  if (/^https?%3A/i.test(candidate)) {
+  if (/^(?:https?|file)%3A/i.test(candidate)) {
     try {
       candidate = decodeURIComponent(candidate);
     } catch {
@@ -32,7 +58,7 @@ export function parseViewerLocation(locationHref: string): ParsedViewerLocation 
     }
   }
 
-  if (!isHttpUrl(candidate)) {
+  if (!isSupportedViewerUrl(candidate)) {
     return null;
   }
 
@@ -44,7 +70,10 @@ export function parseViewerLocation(locationHref: string): ParsedViewerLocation 
 }
 
 export function buildViewerUrl(viewerBaseUrl: string, targetUrl: string): string {
-  return `${viewerBaseUrl}?src=${encodeURIComponent(targetUrl)}`;
+  const hashIdx = targetUrl.indexOf('#');
+  const srcPart = hashIdx === -1 ? targetUrl : targetUrl.slice(0, hashIdx);
+  const hashPart = hashIdx === -1 ? '' : targetUrl.slice(hashIdx);
+  return `${viewerBaseUrl}?src=${encodeURIComponent(srcPart)}${hashPart}`;
 }
 
 export function extractFilename(rawUrl: string): string {
@@ -59,7 +88,7 @@ export function extractFilename(rawUrl: string): string {
         return last;
       }
     }
-    return url.hostname;
+    return url.hostname || 'file';
   } catch {
     return 'file';
   }

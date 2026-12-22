@@ -116,21 +116,15 @@ export function inspectLottieMetadata(data: Record<string, unknown>): LottieMeta
 }
 
 /**
- * Resolves base directory URL so external relative Lottie assets load from the source host.
+ * Resolves base directory URL so external relative Lottie assets load from the source host or local directory.
  */
 export function resolveLottieAssetsPath(fileUrl: string): string | undefined {
   try {
     const parsed = new URL(fileUrl);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:' && parsed.protocol !== 'file:') {
       return undefined;
     }
-    const { origin, pathname } = parsed;
-    if (pathname.endsWith('/')) {
-      return `${origin}${pathname}`;
-    }
-    const slashIdx = pathname.lastIndexOf('/');
-    const dirPath = slashIdx >= 0 ? pathname.slice(0, slashIdx + 1) : '/';
-    return `${origin}${dirPath}`;
+    return new URL('./', parsed.href).href;
   } catch {
     return undefined;
   }

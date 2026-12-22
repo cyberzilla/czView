@@ -1,6 +1,8 @@
 import type { RuntimeMessage, RuntimeResponse } from '../shared/types';
 import { SETTINGS_STORAGE_KEY, getSettings } from '../shared/settings';
+import { canonicalizeTargetUrl, isFileUrl, stripUrlHash } from '../shared/url';
 import { syncDynamicRules } from './dnr-rules';
+import { clearLocalFileRedirectState, maybeRedirectLocalFileTab } from './local-files';
 import {
   clearTabBypass,
   getTabBypass,
@@ -14,9 +16,12 @@ async function syncAll(): Promise<void> {
   await reconcileBypassRules();
 }
 
-function stripHash(rawUrl: string): string {
-  const idx = rawUrl.indexOf('#');
-  return idx === -1 ? rawUrl : rawUrl.slice(0, idx);
+function safeCanonicalCompareUrl(rawUrl: string): string {
+  try {
+    return canonicalizeTargetUrl(rawUrl);
+  } catch {
+    return stripUrlHash(rawUrl);
+  }
 }
 
 async function handleRuntimeMessage(
@@ -40,7 +45,7 @@ async function handleRuntimeMessage(
     }
     const ruleId = await registerTabBypass(tabId, message.url);
     await chrome.tabs.update(tabId, { url: message.url });
-    return { ok: true, bypassed: true, ruleId };
+    return { ok: true, bypassed: true, ruleId: ruleId ?? undefined };
   }
 
   return { ok: false, error: 'Unsupported runtime message' };
@@ -89,13 +94,46 @@ chrome.runtime.onMessage.addListener((rawMessage, sender, sendResponse) => {
   return true;
 });
 
+chrome.webNavigation?.onBeforeNavigate?.addListener(
+  (details) => {
+    if (details.frameId !== 0 || !isFileUrl(details.url)) return;
+    void maybeRedirectLocalFileTab(details.tabId, details.url).catch((err) => {
+      console.error('czView local file navigation redirect failed:', err);
+    });
+  },
+  { url: [{ schemes: ['file'] }] }
+);
+
+chrome.tabs.onCreated?.addListener((tab) => {
+  const candidateUrl = tab.pendingUrl || tab.url;
+  if (typeof tab.id === 'number' && candidateUrl && isFileUrl(candidateUrl)) {
+    void maybeRedirectLocalFileTab(tab.id, candidateUrl).catch((err) => {
+      console.error('czView local file onCreated redirect failed:', err);
+    });
+  }
+});
+
 chrome.tabs.onRemoved.addListener((tabId) => {
+  clearLocalFileRedirectState(tabId);
   void clearTabBypass(tabId).catch((err) => {
     console.error('czView clearTabBypass onRemoved failed:', err);
   });
 });
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  const candidateUrl =
+    changeInfo.url && isFileUrl(changeInfo.url)
+      ? changeInfo.url
+      : changeInfo.status === 'loading' && tab.url && isFileUrl(tab.url)
+        ? tab.url
+        : null;
+
+  if (candidateUrl) {
+    void maybeRedirectLocalFileTab(tabId, candidateUrl).catch((err) => {
+      console.error('czView local file onUpdated redirect failed:', err);
+    });
+  }
+
   if (changeInfo.status !== 'complete' || !tab.url) return;
   const viewerPrefix = chrome.runtime.getURL('src/viewer/viewer.html');
   if (tab.url.startsWith(viewerPrefix)) return;
@@ -103,7 +141,7 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   void (async () => {
     const bypass = await getTabBypass(tabId);
     if (!bypass) return;
-    if (stripHash(tab.url ?? '') !== bypass.url) {
+    if (safeCanonicalCompareUrl(tab.url ?? '') !== bypass.url) {
       await clearTabBypass(tabId);
     }
   })().catch((err) => {

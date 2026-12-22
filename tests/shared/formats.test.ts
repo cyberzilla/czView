@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { detectFormat, getRichTextFallbackExtensions } from '../../src/shared/formats';
+import {
+  detectFormat,
+  detectLocalFileFormat,
+  getRichTextFallbackExtensions,
+  inferMimeTypeFromUrl,
+} from '../../src/shared/formats';
 
 describe('detectFormat', () => {
   it('maps explicit MIME types including vendor +json suffixes', () => {
@@ -28,6 +33,29 @@ describe('detectFormat', () => {
     expect(detectFormat({ mime: 'text/html', url: 'https://a.com/bad.pdf' })).toBeNull();
     expect(detectFormat({ mime: 'application/xhtml+xml', url: 'https://a.com/index.xhtml' })).toBeNull();
     expect(detectFormat({ mime: 'application/octet-stream', url: 'https://a.com/app.exe' })).toBeNull();
+  });
+
+  it('detects all supported local file:// extensions and skips directories, HTML, and binaries', () => {
+    expect(detectLocalFileFormat('file:///D:/PRIVATE/akta&kk/Kartu%20Keluarga.pdf')).toBe('pdf');
+    expect(detectLocalFileFormat('file:///D:/Scan/DOKUMEN.PDF')).toBe('pdf');
+    expect(detectLocalFileFormat('file:///D:/anim/loader.json')).toBe('json');
+    expect(detectLocalFileFormat('file:///D:/img/photo.png')).toBe('image');
+    expect(detectLocalFileFormat('file:///D:/img/vector.svg')).toBe('image');
+    expect(detectLocalFileFormat('file:///D:/docs/README.md')).toBe('markdown');
+    expect(detectLocalFileFormat('file:///D:/data/report.csv')).toBe('table');
+    expect(detectLocalFileFormat('file:///D:/logs/server.log')).toBe('text');
+    expect(detectLocalFileFormat('file:///D:/cfg/settings.yaml')).toBe('text');
+    expect(detectLocalFileFormat('file:///D:/src/app.ts')).toBe('text');
+    expect(detectLocalFileFormat('file:///D:/repo/.env')).toBe('text');
+
+    expect(detectLocalFileFormat('file:///D:/PRIVATE/')).toBeNull();
+    expect(detectLocalFileFormat('file:///D:/site/index.html')).toBeNull();
+    expect(detectLocalFileFormat('file:///D:/site/archive.zip')).toBeNull();
+    expect(detectLocalFileFormat('https://example.com/a.pdf')).toBeNull();
+
+    expect(inferMimeTypeFromUrl('file:///D:/PRIVATE/akta&kk/Kartu%20Keluarga.pdf')).toBe('application/pdf');
+    expect(inferMimeTypeFromUrl('file:///D:/img/vector.svg')).toBe('image/svg+xml');
+    expect(inferMimeTypeFromUrl('file:///D:/anim/loader.json')).toBe('application/json');
   });
 });
 

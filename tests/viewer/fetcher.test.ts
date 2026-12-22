@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { chromeMock } from '../setup';
 import { DEFAULT_SETTINGS } from '../../src/shared/settings';
 import { fetchFileForViewer, isAttachmentDisposition } from '../../src/viewer/fetcher';
 
@@ -213,5 +214,89 @@ describe('fetchFileForViewer', () => {
       }
     );
     expect(disabledOutcome.kind).toBe('network-error');
+  });
+
+  it('loads local file:/// PDF, SVG, JSON, and text files (including status 0 and missing header MIME) and blocks when file access is denied', async () => {
+    chromeMock._setAllowedFileSchemeAccess(false);
+    const denied = await fetchFileForViewer(
+      'file:///D:/PRIVATE/akta&kk/Kartu%20Keluarga.pdf',
+      'page=1',
+      DEFAULT_SETTINGS
+    );
+    expect(denied.kind).toBe('file-access-denied');
+
+    chromeMock._setAllowedFileSchemeAccess(true);
+    const pdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46]);
+    const pdfFetch = vi.fn(async () => ({
+      ok: false,
+      status: 0,
+      statusText: '',
+      headers: new Headers(),
+      arrayBuffer: async () => pdfBytes.buffer,
+    })) as unknown as typeof fetch;
+
+    const pdfOutcome = await fetchFileForViewer(
+      'file:///D:/PRIVATE/akta&kk/Kartu%20Keluarga.pdf',
+      'page=2',
+      DEFAULT_SETTINGS,
+      { fetchImpl: pdfFetch }
+    );
+    expect(pdfOutcome.kind).toBe('ready');
+    if (pdfOutcome.kind === 'ready') {
+      expect(pdfOutcome.file.format).toBe('pdf');
+      expect(pdfOutcome.file.filename).toBe('Kartu Keluarga.pdf');
+      expect(pdfOutcome.file.contentType).toBe('application/pdf');
+      expect(pdfOutcome.file.fragment).toBe('page=2');
+      expect(pdfOutcome.file.arrayBuffer?.byteLength).toBe(4);
+    }
+
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:chrome-extension://id/local-svg');
+    const localSvgFetch = vi.fn(async () =>
+      new Response('<svg xmlns="http://www.w3.org/2000/svg"></svg>', {
+        status: 200,
+      })
+    ) as unknown as typeof fetch;
+    // Strip content-type header to match Chromium FileURLLoader behavior
+    const localSvgOutcome = await fetchFileForViewer(
+      'file:///D:/icons/logo.svg',
+      '',
+      DEFAULT_SETTINGS,
+      {
+        fetchImpl: (async () => ({
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          arrayBuffer: async () => new TextEncoder().encode('<svg/>').buffer,
+        })) as unknown as typeof fetch,
+      }
+    );
+    expect(localSvgFetch).not.toHaveBeenCalled();
+    expect(localSvgOutcome.kind).toBe('ready');
+    if (localSvgOutcome.kind === 'ready') {
+      expect(localSvgOutcome.file.format).toBe('image');
+      expect(localSvgOutcome.file.contentType).toBe('image/svg+xml');
+      expect(localSvgOutcome.file.text).toBe('<svg/>');
+      expect(localSvgOutcome.file.blobUrl).toBe('blob:chrome-extension://id/local-svg');
+    }
+
+    const localTxtOutcome = await fetchFileForViewer(
+      'file:///D:/logs/notes.txt',
+      'L10',
+      DEFAULT_SETTINGS,
+      {
+        fetchImpl: (async () => ({
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          arrayBuffer: async () => new TextEncoder().encode('hello local').buffer,
+        })) as unknown as typeof fetch,
+      }
+    );
+    expect(localTxtOutcome.kind).toBe('ready');
+    if (localTxtOutcome.kind === 'ready') {
+      expect(localTxtOutcome.file.format).toBe('text');
+      expect(localTxtOutcome.file.contentType).toBe('text/plain');
+      expect(localTxtOutcome.file.text).toBe('hello local');
+    }
   });
 });

@@ -15,12 +15,19 @@ function readPngDimensions(filePath: string): { width: number; height: number } 
 }
 
 describe('manifest smoke check', () => {
-  it('declares MV3, matching package version, Chrome 128 minimum, strict CSP, and web-accessible viewer', () => {
+  it('declares MV3, matching package version, Chrome 128 minimum, strict CSP, file:// host permission, and web-accessible viewer', () => {
     expect(manifest.manifest_version).toBe(3);
     expect(manifest.version).toBe(pkg.version);
     expect(manifest.minimum_chrome_version).toBe('128');
-    expect(manifest.permissions).toEqual(['declarativeNetRequestWithHostAccess', 'storage', 'tabs']);
+    expect(manifest.permissions).toEqual([
+      'declarativeNetRequestWithHostAccess',
+      'storage',
+      'tabs',
+      'webNavigation',
+    ]);
+    expect(manifest.host_permissions).toEqual(['http://*/*', 'https://*/*', 'file:///*']);
     expect(manifest.web_accessible_resources[0].resources).toContain('src/viewer/viewer.html');
+    expect(manifest.web_accessible_resources[0].matches).toContain('file:///*');
     expect(manifest.content_security_policy.extension_pages).toContain("script-src 'self'");
     expect(manifest.content_security_policy.extension_pages).toContain("object-src 'self'");
     expect(manifest.content_security_policy.extension_pages).toContain("worker-src 'self'");

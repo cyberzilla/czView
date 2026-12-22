@@ -58,9 +58,20 @@ describe('bypass session rule manager', () => {
     expect(await getTabBypass(2)).toBeNull();
   });
 
-  it('rejects non-http(s) URLs', async () => {
-    await expect(registerTabBypass(7, 'file:///C:/secret.pdf')).rejects.toThrow(/HTTP/);
-    await expect(registerTabBypass(7, 'javascript:alert(1)')).rejects.toThrow(/HTTP/);
+  it('registers session bypass for local file:// URLs without creating DNR session rules and rejects unsafe schemes', async () => {
+    const result = await registerTabBypass(7, 'file:///D:/PRIVATE/akta&kk/Kartu%20Keluarga.pdf#page=2');
+    expect(result).toBeNull();
+    expect(await chrome.declarativeNetRequest.getSessionRules()).toHaveLength(0);
+    expect(await getTabBypass(7)).toMatchObject({
+      ruleId: null,
+      url: 'file:///D:/PRIVATE/akta&kk/Kartu%20Keluarga.pdf',
+    });
+
+    await clearTabBypass(7);
+    expect(await getTabBypass(7)).toBeNull();
+
+    await expect(registerTabBypass(7, 'javascript:alert(1)')).rejects.toThrow(/HTTP, HTTPS, or file/);
+    await expect(registerTabBypass(7, 'data:text/plain,abc')).rejects.toThrow(/HTTP, HTTPS, or file/);
   });
 
   it('avoids rule ID collisions when tabIds share modulo 999', async () => {

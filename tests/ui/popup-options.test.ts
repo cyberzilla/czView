@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { chromeMock } from '../setup';
 import { DEFAULT_SETTINGS, getSettings } from '../../src/shared/settings';
 import { initOptionsPage } from '../../src/options/options';
 import { initPopup, resolveActiveTabTarget } from '../../src/popup/popup';
@@ -27,13 +28,31 @@ describe('resolveActiveTabTarget', () => {
 
     expect(
       resolveActiveTabTarget(
-        'chrome://extensions',
+        'file:///D:/PRIVATE/akta&kk/Kartu%20Keluarga.pdf',
         'chrome-extension://czview-test-extension-id/src/viewer/viewer.html'
       )
-    ).toBeNull();
+    ).toEqual({
+      domain: null,
+      targetUrl: 'file:///D:/PRIVATE/akta&kk/Kartu%20Keluarga.pdf',
+      isViewerTab: false,
+      isLocalFile: true,
+    });
+
     expect(
       resolveActiveTabTarget(
-        'file:///C:/docs/a.pdf',
+        'chrome-extension://czview-test-extension-id/src/viewer/viewer.html?src=file%3A%2F%2F%2FD%3A%2FPRIVATE%2Fakta%26kk%2FKartu%2520Keluarga.pdf',
+        'chrome-extension://czview-test-extension-id/src/viewer/viewer.html'
+      )
+    ).toEqual({
+      domain: null,
+      targetUrl: 'file:///D:/PRIVATE/akta&kk/Kartu%20Keluarga.pdf',
+      isViewerTab: true,
+      isLocalFile: true,
+    });
+
+    expect(
+      resolveActiveTabTarget(
+        'chrome://extensions',
         'chrome-extension://czview-test-extension-id/src/viewer/viewer.html'
       )
     ).toBeNull();
@@ -109,6 +128,34 @@ describe('options UI', () => {
     await vi.waitFor(async () => {
       const s = await getSettings();
       expect(s).toEqual(DEFAULT_SETTINGS);
+    });
+  });
+
+  it('shows local file access warning and raw bypass button when file access is restricted or local tab is open', async () => {
+    chromeMock._setAllowedFileSchemeAccess(false);
+    const popDoc = document.implementation.createHTMLDocument('PopupLocal');
+    popDoc.body.innerHTML = '<div id="popup-root"></div>';
+
+    vi.spyOn(chrome.tabs, 'query').mockImplementation(
+      (async () => [
+        {
+          id: 91,
+          url: 'chrome-extension://czview-test-extension-id/src/viewer/viewer.html?src=file%3A%2F%2F%2FD%3A%2FPRIVATE%2Fakta%26kk%2FKartu%2520Keluarga.pdf',
+        } as chrome.tabs.Tab,
+      ]) as unknown as typeof chrome.tabs.query
+    );
+
+    await initPopup(popDoc);
+
+    expect(popDoc.querySelector('[data-role="file-access-warning"]')).not.toBeNull();
+    expect(popDoc.querySelector('[data-role="toggle-site"]')).toBeNull();
+    const rawBtn = popDoc.querySelector('[data-role="open-raw-tab"]') as HTMLButtonElement;
+    expect(rawBtn).not.toBeNull();
+    rawBtn.click();
+    expect(chrome.runtime.sendMessage).toHaveBeenCalledWith({
+      type: 'OPEN_RAW_BYPASS',
+      url: 'file:///D:/PRIVATE/akta&kk/Kartu%20Keluarga.pdf',
+      tabId: 91,
     });
   });
 });

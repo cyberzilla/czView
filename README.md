@@ -2,7 +2,7 @@
   <img src="public/icons/icon-128.png" alt="czView Logo" width="88" height="88" />
   <h1>czView</h1>
   <p>
-    <strong>Default Chromium Manifest V3 viewer for direct HTTP/HTTPS PDF, JSON, Lottie, Image, Markdown, CSV/TSV, and Code links</strong>
+    <strong>Default Chromium Manifest V3 viewer for direct HTTP/HTTPS and local <code>file:///</code> PDF, JSON, Lottie, Image, Markdown, CSV/TSV, and Code links</strong>
   </p>
   <p>
     <img src="https://img.shields.io/badge/Manifest-V3-047857?style=flat-square" alt="Manifest V3" />
@@ -16,7 +16,7 @@
 
 ---
 
-**czView** turns direct browser navigations to supported remote files (`http://` and `https://`) into a clean, local, theme-aware viewer powered by Manifest V3 `declarativeNetRequest` `responseHeaders` matching—while leaving regular HTML pages, `Content-Disposition: attachment` downloads, and local `file://` URLs untouched.
+**czView** turns direct browser navigations to supported remote (`http://`, `https://`) and local (`file:///`) files into a clean, local, theme-aware viewer powered by Manifest V3 `declarativeNetRequest` `responseHeaders` matching and guarded local-file navigation routing—while leaving regular HTML pages, directories, and `Content-Disposition: attachment` downloads untouched.
 
 ---
 
@@ -31,6 +31,7 @@
 - **Markdown Viewer**: Sanitized GitHub-Flavored Markdown (`marked` + `DOMPurify`) with Raw source toggle and oversize guard.
 - **CSV / TSV Table Viewer**: RFC-4180 style delimiter parsing, column sorting, filtering, pagination (200 rows/page), and raw toggle.
 - **Code & Plain Text Viewer**: Syntax highlighting (`highlight.js`) with line numbers, word wrap toggle, and configurable size guards (`textRichLimitBytes` / `maxTextBytes`).
+- **Local File Support (`file:///`)**: Opens supported local PDF, JSON/Lottie, Image/SVG, Markdown, CSV/TSV, XML/YAML/Code, and plain-text files when **"Allow access to file URLs"** is enabled in Extension Details.
 - **Per-Site Controls & Raw Bypass**: Popup & Options pages for toggling formats, excluded domains, theme (`system` / `light` / `dark`), and one-click **View Raw** tab-scoped bypass.
 
 ---
@@ -42,7 +43,8 @@
 1. Download the latest `czview-v*-chrome.zip` archive from the [Releases](https://github.com/cyberzilla/czView/releases) page.
 2. Extract the `.zip` archive into a local folder (containing `manifest.json`).
 3. Open `chrome://extensions` or `edge://extensions` and enable **Developer mode**.
-4. Click **Load unpacked** and select the extracted folder.
+4. Click **Load unpacked** and select the extracted folder (or `dist/` when building from source).
+5. *(Optional for local `file:///` files)* Click **Details** on czView and turn on **Allow access to file URLs**.
 
 ### Build from Source
 

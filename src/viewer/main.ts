@@ -78,12 +78,12 @@ export async function bootstrapViewer(
   }
 
   const parsed = parseViewerLocation(win.location.href);
-  if (!parsed) {
+    if (!parsed) {
     renderErrorView(
       stageHost,
       {
         kind: 'invalid-url',
-        message: 'Invalid or missing HTTP/HTTPS file URL.',
+        message: 'Invalid or missing file URL.',
       },
       null,
       { onOpenRaw: () => {} }
@@ -152,6 +152,18 @@ export async function bootstrapViewer(
         onOpenRaw: () => {
           void openRawBypass(parsed.src);
         },
+        onOpenExtensionSettings:
+          outcome.kind === 'file-access-denied'
+            ? () => {
+                const extId = typeof chrome !== 'undefined' ? chrome.runtime?.id : undefined;
+                const detailsUrl = extId
+                  ? `chrome://extensions/?id=${extId}`
+                  : 'chrome://extensions/';
+                if (typeof chrome !== 'undefined' && chrome.tabs?.create) {
+                  void chrome.tabs.create({ url: detailsUrl });
+                }
+              }
+            : undefined,
         onForceLoadLarge:
           outcome.kind === 'oversize'
             ? () => {
@@ -159,7 +171,7 @@ export async function bootstrapViewer(
               }
             : undefined,
         onRetry:
-          outcome.kind === 'network-error'
+          outcome.kind === 'network-error' || outcome.kind === 'file-access-denied'
             ? () => {
                 void loadFile(forceLarge);
               }

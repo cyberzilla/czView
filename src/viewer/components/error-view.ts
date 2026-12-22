@@ -5,12 +5,15 @@ export interface ErrorViewCallbacks {
   onOpenRaw: () => void;
   onForceLoadLarge?: () => void;
   onRetry?: () => void;
+  onOpenExtensionSettings?: () => void;
 }
 
 function getHeading(outcome: Exclude<FetchOutcome, { kind: 'ready' }> | { kind: 'invalid-url' | 'iframe-blocked' | 'missing-adapter'; message: string }): string {
   switch (outcome.kind) {
     case 'auth-required':
       return 'Authentication Required';
+    case 'file-access-denied':
+      return 'Local File Access Required';
     case 'html-response':
       return 'HTML Page Returned';
     case 'attachment-response':
@@ -64,10 +67,23 @@ export function renderErrorView(
   const actions = doc.createElement('div');
   actions.className = 'cz-card-actions';
 
+  if (outcome.kind === 'file-access-denied' && callbacks.onOpenExtensionSettings) {
+    const settingsBtn = doc.createElement('button');
+    settingsBtn.type = 'button';
+    settingsBtn.className = 'cz-btn cz-btn-primary';
+    settingsBtn.dataset.role = 'error-open-ext-settings';
+    settingsBtn.textContent = 'Open Extension Details';
+    settingsBtn.addEventListener('click', callbacks.onOpenExtensionSettings);
+    actions.appendChild(settingsBtn);
+  }
+
   if (targetUrl && outcome.kind !== 'iframe-blocked' && outcome.kind !== 'invalid-url') {
     const openRawBtn = doc.createElement('button');
     openRawBtn.type = 'button';
-    openRawBtn.className = 'cz-btn cz-btn-primary';
+    openRawBtn.className =
+      outcome.kind === 'file-access-denied' && callbacks.onOpenExtensionSettings
+        ? 'cz-btn'
+        : 'cz-btn cz-btn-primary';
     openRawBtn.dataset.role = 'error-open-raw';
     openRawBtn.textContent = 'Open Directly in Browser';
     openRawBtn.addEventListener('click', callbacks.onOpenRaw);
@@ -84,7 +100,7 @@ export function renderErrorView(
     actions.appendChild(loadBtn);
   }
 
-  if (outcome.kind === 'network-error' && callbacks.onRetry) {
+  if ((outcome.kind === 'network-error' || outcome.kind === 'file-access-denied') && callbacks.onRetry) {
     const retryBtn = doc.createElement('button');
     retryBtn.type = 'button';
     retryBtn.className = 'cz-btn';

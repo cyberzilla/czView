@@ -1,7 +1,13 @@
 import type { ViewerFormat, ViewerSettings } from '../shared/types';
-import { FORMAT_ORDER } from '../shared/formats';
+import { FORMAT_ORDER, detectLocalFileFormat } from '../shared/formats';
 import { getSettings, saveSettings, toggleDomainExclusion } from '../shared/settings';
-import { isHttpUrl, normalizeDomain, parseViewerLocation } from '../shared/url';
+import {
+  buildViewerUrl,
+  isFileUrl,
+  isHttpUrl,
+  normalizeDomain,
+  parseViewerLocation,
+} from '../shared/url';
 
 const FORMAT_LABELS: Record<ViewerFormat, string> = {
   pdf: 'PDF',
@@ -13,9 +19,10 @@ const FORMAT_LABELS: Record<ViewerFormat, string> = {
 };
 
 export interface ActiveTabTarget {
-  domain: string;
+  domain: string | null;
   targetUrl: string;
   isViewerTab: boolean;
+  isLocalFile?: boolean;
 }
 
 export function resolveActiveTabTarget(
@@ -27,9 +34,16 @@ export function resolveActiveTabTarget(
   if (tabUrl.startsWith(viewerBaseUrl)) {
     const parsed = parseViewerLocation(tabUrl);
     if (!parsed) return null;
+    if (isFileUrl(parsed.src)) {
+      return { domain: null, targetUrl: parsed.src, isViewerTab: true, isLocalFile: true };
+    }
     const domain = normalizeDomain(parsed.src);
     if (!domain) return null;
     return { domain, targetUrl: parsed.src, isViewerTab: true };
+  }
+
+  if (isFileUrl(tabUrl)) {
+    return { domain: null, targetUrl: tabUrl, isViewerTab: false, isLocalFile: true };
   }
 
   if (!isHttpUrl(tabUrl)) return null;
@@ -46,6 +60,15 @@ export async function initPopup(doc: Document = document): Promise<void> {
   const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
   const viewerBaseUrl = chrome.runtime.getURL('src/viewer/viewer.html');
   const activeTarget = resolveActiveTabTarget(activeTab?.url, viewerBaseUrl);
+
+  let fileSchemeAllowed: boolean | null = null;
+  if (typeof chrome.extension?.isAllowedFileSchemeAccess === 'function') {
+    try {
+      fileSchemeAllowed = await chrome.extension.isAllowedFileSchemeAccess();
+    } catch {
+      fileSchemeAllowed = null;
+    }
+  }
 
   const render = () => {
     root.textContent = '';
@@ -78,24 +101,52 @@ export async function initPopup(doc: Document = document): Promise<void> {
     if (activeTarget) {
       const siteSection = doc.createElement('div');
       siteSection.className = 'cz-pop-section';
-      const isExcluded = settings.excludedDomains.includes(activeTarget.domain);
 
-      const siteBtn = doc.createElement('button');
-      siteBtn.type = 'button';
-      siteBtn.className = 'cz-pop-btn';
-      siteBtn.dataset.role = 'toggle-site';
-      siteBtn.textContent = isExcluded
-        ? `Resume on ${activeTarget.domain}`
-        : `Pause on ${activeTarget.domain}`;
-      siteBtn.addEventListener('click', () => {
-        void (async () => {
-          settings = await toggleDomainExclusion(activeTarget.domain);
-          render();
-        })();
-      });
-      siteSection.appendChild(siteBtn);
+      if (activeTarget.domain) {
+        const domain = activeTarget.domain;
+        const isExcluded = settings.excludedDomains.includes(domain);
+
+        const siteBtn = doc.createElement('button');
+        siteBtn.type = 'button';
+        siteBtn.className = 'cz-pop-btn';
+        siteBtn.dataset.role = 'toggle-site';
+        siteBtn.textContent = isExcluded ? `Resume on ${domain}` : `Pause on ${domain}`;
+        siteBtn.addEventListener('click', () => {
+          void (async () => {
+            settings = await toggleDomainExclusion(domain);
+            render();
+          })();
+        });
+        siteSection.appendChild(siteBtn);
+      } else if (activeTarget.isLocalFile) {
+        const localInfo = doc.createElement('div');
+        localInfo.className = 'cz-pop-row';
+        localInfo.textContent = 'Source: Local File (file://)';
+        siteSection.appendChild(localInfo);
+
+        if (
+          !activeTarget.isViewerTab &&
+          fileSchemeAllowed !== false &&
+          typeof activeTab?.id === 'number' &&
+          detectLocalFileFormat(activeTarget.targetUrl)
+        ) {
+          const tabId = activeTab.id;
+          const openViewerBtn = doc.createElement('button');
+          openViewerBtn.type = 'button';
+          openViewerBtn.className = 'cz-pop-btn';
+          openViewerBtn.dataset.role = 'open-in-viewer';
+          openViewerBtn.textContent = 'Open in czView';
+          openViewerBtn.addEventListener('click', () => {
+            void chrome.tabs.update(tabId, {
+              url: buildViewerUrl(viewerBaseUrl, activeTarget.targetUrl),
+            });
+          });
+          siteSection.appendChild(openViewerBtn);
+        }
+      }
 
       if (activeTarget.isViewerTab && typeof activeTab?.id === 'number') {
+        const tabId = activeTab.id;
         const rawBtn = doc.createElement('button');
         rawBtn.type = 'button';
         rawBtn.className = 'cz-pop-btn';
@@ -105,13 +156,38 @@ export async function initPopup(doc: Document = document): Promise<void> {
           void chrome.runtime.sendMessage({
             type: 'OPEN_RAW_BYPASS',
             url: activeTarget.targetUrl,
-            tabId: activeTab.id,
+            tabId,
           });
         });
         siteSection.appendChild(rawBtn);
       }
 
       root.appendChild(siteSection);
+    }
+
+    if (fileSchemeAllowed === false) {
+      const fileWarn = doc.createElement('div');
+      fileWarn.className = 'cz-pop-section cz-pop-note';
+      fileWarn.dataset.role = 'file-access-warning';
+
+      const msg = doc.createElement('div');
+      msg.textContent =
+        'Local file access (file://) is off. Enable "Allow access to file URLs" in Extension Details.';
+
+      const detailsBtn = doc.createElement('button');
+      detailsBtn.type = 'button';
+      detailsBtn.className = 'cz-pop-btn';
+      detailsBtn.dataset.role = 'open-ext-details';
+      detailsBtn.textContent = 'Open Extension Details';
+      detailsBtn.addEventListener('click', () => {
+        const id = chrome.runtime?.id;
+        void chrome.tabs.create({
+          url: id ? `chrome://extensions/?id=${id}` : 'chrome://extensions/',
+        });
+      });
+
+      fileWarn.append(msg, detailsBtn);
+      root.appendChild(fileWarn);
     }
 
     const formatsSection = doc.createElement('div');

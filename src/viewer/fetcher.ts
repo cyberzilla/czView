@@ -1,6 +1,6 @@
 import type { FetchOutcome, FileDescriptor, ViewerFormat, ViewerSettings } from '../shared/types';
-import { detectFormat } from '../shared/formats';
-import { extractFilename, isHttpUrl } from '../shared/url';
+import { detectFormat, inferMimeTypeFromUrl } from '../shared/formats';
+import { extractFilename, isFileUrl, isSupportedViewerUrl } from '../shared/url';
 
 export interface FetchOptions {
   signal?: AbortSignal;
@@ -91,7 +91,7 @@ async function readLimitedBytes(
 
 function isSvgResource(mime: string, url: string): boolean {
   if (mime === 'image/svg+xml') return true;
-  if (mime === 'text/plain') {
+  if (mime === 'text/plain' || mime === '') {
     try {
       return new URL(url).pathname.toLowerCase().endsWith('.svg');
     } catch {
@@ -101,29 +101,110 @@ function isSvgResource(mime: string, url: string): boolean {
   return false;
 }
 
+function readLocalFileViaXhr(url: string, signal?: AbortSignal): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    if (typeof XMLHttpRequest === 'undefined') {
+      reject(new Error('Unable to read local file via XMLHttpRequest.'));
+      return;
+    }
+    const xhr = new XMLHttpRequest();
+    xhr.open('GET', url, true);
+    xhr.responseType = 'arraybuffer';
+
+    const onAbort = () => {
+      xhr.abort();
+      reject(new DOMException('The operation was aborted.', 'AbortError'));
+    };
+
+    if (signal) {
+      if (signal.aborted) {
+        onAbort();
+        return;
+      }
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+
+    const cleanup = () => {
+      signal?.removeEventListener('abort', onAbort);
+    };
+
+    xhr.onload = () => {
+      cleanup();
+      if (xhr.status !== 200 && xhr.status !== 0) {
+        reject(new Error(`Local file request failed with status ${xhr.status}`));
+        return;
+      }
+      const buffer = xhr.response instanceof ArrayBuffer ? xhr.response : new ArrayBuffer(0);
+      resolve(new Response(buffer, { status: 200 }));
+    };
+
+    xhr.onerror = () => {
+      cleanup();
+      reject(new Error('Unable to read local file. Check that it exists and file access is allowed.'));
+    };
+
+    xhr.send();
+  });
+}
+
 export async function fetchFileForViewer(
   url: string,
   fragment: string,
   settings: ViewerSettings,
   options: FetchOptions = {}
 ): Promise<FetchOutcome> {
-  if (!isHttpUrl(url)) {
+  if (!isSupportedViewerUrl(url)) {
     return { kind: 'network-error', message: 'Invalid or unsupported URL scheme.' };
+  }
+
+  const isFile = isFileUrl(url);
+  if (
+    isFile &&
+    typeof chrome !== 'undefined' &&
+    typeof chrome.extension?.isAllowedFileSchemeAccess === 'function'
+  ) {
+    const allowed = await chrome.extension.isAllowedFileSchemeAccess();
+    if (!allowed) {
+      return {
+        kind: 'file-access-denied',
+        message:
+          'Local file access is disabled for czView. Open Extension Details, enable "Allow access to file URLs", then click Retry.',
+      };
+    }
   }
 
   const fetchImpl = options.fetchImpl ?? fetch;
   let response: Response;
   try {
-    response = await fetchImpl(url, {
-      credentials: 'include',
-      redirect: 'follow',
-      signal: options.signal,
-    });
+    response = await fetchImpl(
+      url,
+      isFile
+        ? { signal: options.signal }
+        : {
+            credentials: 'include',
+            redirect: 'follow',
+            signal: options.signal,
+          }
+    );
   } catch (err) {
-    return {
-      kind: 'network-error',
-      message: err instanceof Error ? err.message : 'Network request failed while fetching file.',
-    };
+    if (isFile && !options.fetchImpl && !(err instanceof DOMException && err.name === 'AbortError')) {
+      try {
+        response = await readLocalFileViaXhr(url, options.signal);
+      } catch (xhrErr) {
+        return {
+          kind: 'network-error',
+          message:
+            xhrErr instanceof Error
+              ? xhrErr.message
+              : 'Unable to read local file. Confirm the file exists and "Allow access to file URLs" is enabled.',
+        };
+      }
+    } else {
+      return {
+        kind: 'network-error',
+        message: err instanceof Error ? err.message : 'Network request failed while fetching file.',
+      };
+    }
   }
 
   const rawContentType = response.headers.get('content-type');
@@ -135,7 +216,7 @@ export async function fetchFileForViewer(
       ? Number(contentLengthHeader.trim())
       : undefined;
 
-  if (response.status === 401 || response.status === 403) {
+  if (!isFile && (response.status === 401 || response.status === 403)) {
     await cancelBodyQuietly(response);
     return {
       kind: 'auth-required',
@@ -145,13 +226,16 @@ export async function fetchFileForViewer(
     };
   }
 
-  if (!response.ok) {
+  const responseSucceeded = response.ok || (isFile && response.status === 0);
+  if (!responseSucceeded) {
     await cancelBodyQuietly(response);
     return {
       kind: 'network-error',
       status: response.status,
       contentType: mime,
-      message: `Server responded with HTTP ${response.status} ${response.statusText}`.trim(),
+      message: isFile
+        ? 'Unable to read local file. Verify the path exists and "Allow access to file URLs" is enabled.'
+        : `Server responded with HTTP ${response.status} ${response.statusText}`.trim(),
     };
   }
 
@@ -256,11 +340,12 @@ export async function fetchFileForViewer(
     }
   }
 
+  const inferredMime = mime || inferMimeTypeFromUrl(url) || 'application/octet-stream';
   const file: FileDescriptor = {
     url,
     fragment,
     filename,
-    contentType: mime || 'application/octet-stream',
+    contentType: inferredMime,
     format: finalFormat,
     byteLength: bytes.byteLength,
     arrayBuffer:

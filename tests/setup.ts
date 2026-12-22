@@ -74,6 +74,7 @@ export function createChromeMock() {
 
   let dynamicRules: chrome.declarativeNetRequest.Rule[] = [];
   let sessionRules: chrome.declarativeNetRequest.Rule[] = [];
+  let allowedFileSchemeAccess = true;
 
   const onInstalledListeners = new Set<(details: { reason: string; previousVersion?: string }) => void>();
   const onStartupListeners = new Set<() => void>();
@@ -84,9 +85,13 @@ export function createChromeMock() {
       sendResponse: (response?: unknown) => void
     ) => boolean | void
   >();
+  const onTabCreatedListeners = new Set<(tab: chrome.tabs.Tab) => void>();
   const onTabRemovedListeners = new Set<(tabId: number) => void>();
   const onTabUpdatedListeners = new Set<
     (tabId: number, changeInfo: { status?: string; url?: string }, tab: chrome.tabs.Tab) => void
+  >();
+  const onBeforeNavigateListeners = new Set<
+    (details: { tabId: number; frameId: number; url: string }) => void
   >();
 
   return {
@@ -96,12 +101,21 @@ export function createChromeMock() {
       session._reset();
       dynamicRules = [];
       sessionRules = [];
+      allowedFileSchemeAccess = true;
       storageListeners.clear();
       onInstalledListeners.clear();
       onStartupListeners.clear();
       onMessageListeners.clear();
+      onTabCreatedListeners.clear();
       onTabRemovedListeners.clear();
       onTabUpdatedListeners.clear();
+      onBeforeNavigateListeners.clear();
+    },
+    _setAllowedFileSchemeAccess(allowed: boolean) {
+      allowedFileSchemeAccess = allowed;
+    },
+    extension: {
+      isAllowedFileSchemeAccess: vi.fn(async () => allowedFileSchemeAccess),
     },
     runtime: {
       id: 'czview-test-extension-id',
@@ -173,6 +187,13 @@ export function createChromeMock() {
       update: vi.fn(async () => ({}) as chrome.tabs.Tab),
       reload: vi.fn(async () => undefined),
       create: vi.fn(async () => ({}) as chrome.tabs.Tab),
+      onCreated: {
+        addListener: vi.fn((fn) => onTabCreatedListeners.add(fn)),
+        removeListener: vi.fn((fn) => onTabCreatedListeners.delete(fn)),
+        _emit: (tab: chrome.tabs.Tab) => {
+          for (const fn of onTabCreatedListeners) fn(tab);
+        },
+      },
       onRemoved: {
         addListener: vi.fn((fn) => onTabRemovedListeners.add(fn)),
         removeListener: vi.fn((fn) => onTabRemovedListeners.delete(fn)),
@@ -189,6 +210,15 @@ export function createChromeMock() {
           tab: chrome.tabs.Tab
         ) => {
           for (const fn of onTabUpdatedListeners) fn(tabId, changeInfo, tab);
+        },
+      },
+    },
+    webNavigation: {
+      onBeforeNavigate: {
+        addListener: vi.fn((fn) => onBeforeNavigateListeners.add(fn)),
+        removeListener: vi.fn((fn) => onBeforeNavigateListeners.delete(fn)),
+        _emit: (details: { tabId: number; frameId: number; url: string }) => {
+          for (const fn of onBeforeNavigateListeners) fn(details);
         },
       },
     },

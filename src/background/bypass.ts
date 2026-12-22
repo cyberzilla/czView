@@ -1,11 +1,11 @@
-import { isHttpUrl } from '../shared/url';
+import { canonicalizeTargetUrl, isHttpUrl, isSupportedViewerUrl } from '../shared/url';
 
 export const BYPASS_RULE_ID_BASE = 2000;
 const BYPASS_RULE_ID_MAX = 2999;
 export const SESSION_BYPASS_KEY = 'czview_session_bypasses';
 
 export interface TabBypassRecord {
-  ruleId: number;
+  ruleId: number | null;
   url: string;
   createdAt: number;
 }
@@ -21,16 +21,6 @@ function enqueueBypassOp<T>(fn: () => Promise<T>): Promise<T> {
     () => undefined
   );
   return next;
-}
-
-function stripHash(rawUrl: string): string {
-  const idx = rawUrl.indexOf('#');
-  return idx === -1 ? rawUrl : rawUrl.slice(0, idx);
-}
-
-function canonicalizeBypassUrl(targetUrl: string): string {
-  const parsed = new URL(stripHash(targetUrl));
-  return parsed.href.replace(/\|/g, '%7C').replace(/\^/g, '%5E');
 }
 
 function escapeRegexLiteral(text: string): string {
@@ -50,9 +40,15 @@ async function writeBypassMap(map: BypassMap): Promise<void> {
 
 function allocateRuleId(tabId: number, existingMap: BypassMap): number {
   const existingForTab = existingMap[String(tabId)];
-  if (existingForTab) return existingForTab.ruleId;
+  if (existingForTab && typeof existingForTab.ruleId === 'number') {
+    return existingForTab.ruleId;
+  }
 
-  const usedIds = new Set<number>(Object.values(existingMap).map((item) => item.ruleId));
+  const usedIds = new Set<number>(
+    Object.values(existingMap)
+      .map((item) => item.ruleId)
+      .filter((id): id is number => typeof id === 'number')
+  );
   const span = BYPASS_RULE_ID_MAX - BYPASS_RULE_ID_BASE + 1;
   const startOffset = Math.abs(tabId) % span;
 
@@ -88,30 +84,49 @@ export async function getTabBypass(tabId: number): Promise<TabBypassRecord | nul
   return map[String(tabId)] ?? null;
 }
 
-export async function registerTabBypass(tabId: number, targetUrl: string): Promise<number> {
-  if (!isHttpUrl(targetUrl)) {
-    throw new Error('Bypass URL must be an HTTP or HTTPS URL');
+export async function registerTabBypass(tabId: number, targetUrl: string): Promise<number | null> {
+  if (!isSupportedViewerUrl(targetUrl)) {
+    throw new Error('Bypass URL must be an HTTP, HTTPS, or file URL');
   }
 
-  const canonicalUrl = canonicalizeBypassUrl(targetUrl);
+  const canonicalUrl = canonicalizeTargetUrl(targetUrl);
+  const needsDnrRule = isHttpUrl(targetUrl);
 
   return enqueueBypassOp(async () => {
     const map = await readBypassMap();
-    const ruleId = allocateRuleId(tabId, map);
-    const rule = buildSessionBypassRule(tabId, ruleId, canonicalUrl);
+    const existingForTab = map[String(tabId)];
 
-    await chrome.declarativeNetRequest.updateSessionRules({
-      removeRuleIds: [ruleId],
-      addRules: [rule],
-    });
+    if (needsDnrRule) {
+      const ruleId = allocateRuleId(tabId, map);
+      const rule = buildSessionBypassRule(tabId, ruleId, canonicalUrl);
+
+      await chrome.declarativeNetRequest.updateSessionRules({
+        removeRuleIds: [ruleId],
+        addRules: [rule],
+      });
+
+      map[String(tabId)] = {
+        ruleId,
+        url: canonicalUrl,
+        createdAt: Date.now(),
+      };
+      await writeBypassMap(map);
+      return ruleId;
+    }
+
+    if (existingForTab && typeof existingForTab.ruleId === 'number') {
+      await chrome.declarativeNetRequest.updateSessionRules({
+        removeRuleIds: [existingForTab.ruleId],
+      });
+    }
 
     map[String(tabId)] = {
-      ruleId,
+      ruleId: null,
       url: canonicalUrl,
       createdAt: Date.now(),
     };
     await writeBypassMap(map);
-    return ruleId;
+    return null;
   });
 }
 
@@ -122,9 +137,11 @@ export async function clearTabBypass(tabId: number): Promise<void> {
     const existing = map[key];
     if (!existing) return;
 
-    await chrome.declarativeNetRequest.updateSessionRules({
-      removeRuleIds: [existing.ruleId],
-    });
+    if (typeof existing.ruleId === 'number') {
+      await chrome.declarativeNetRequest.updateSessionRules({
+        removeRuleIds: [existing.ruleId],
+      });
+    }
 
     delete map[key];
     await writeBypassMap(map);
@@ -134,7 +151,11 @@ export async function clearTabBypass(tabId: number): Promise<void> {
 export async function reconcileBypassRules(): Promise<void> {
   return enqueueBypassOp(async () => {
     const map = await readBypassMap();
-    const validIds = new Set<number>(Object.values(map).map((item) => item.ruleId));
+    const validIds = new Set<number>(
+      Object.values(map)
+        .map((item) => item.ruleId)
+        .filter((id): id is number => typeof id === 'number')
+    );
     const sessionRules = await chrome.declarativeNetRequest.getSessionRules();
     const staleIds = sessionRules
       .filter(

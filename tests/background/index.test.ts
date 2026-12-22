@@ -47,4 +47,41 @@ describe('background service worker entry', () => {
       expect(sessionRules).toHaveLength(0);
     });
   });
+
+  it('intercepts local file:// navigations into viewer and honors View Raw bypass', async () => {
+    vi.resetModules();
+    await import('../../src/background/index');
+
+    const localPdf = 'file:///D:/PRIVATE/akta&kk/Kartu%20Keluarga.pdf';
+    chromeMock.webNavigation.onBeforeNavigate._emit({
+      tabId: 55,
+      frameId: 0,
+      url: localPdf,
+    });
+
+    await vi.waitFor(() => {
+      expect(chrome.tabs.update).toHaveBeenCalledWith(55, {
+        url: 'chrome-extension://czview-test-extension-id/src/viewer/viewer.html?src=file%3A%2F%2F%2FD%3A%2FPRIVATE%2Fakta%26kk%2FKartu%2520Keluarga.pdf',
+      });
+    });
+
+    const bypassRes = await new Promise<unknown>((resolve) => {
+      chromeMock.runtime.onMessage._emit(
+        { type: 'OPEN_RAW_BYPASS', url: localPdf, tabId: 55 },
+        {},
+        resolve
+      );
+    });
+    expect(bypassRes).toMatchObject({ ok: true, bypassed: true });
+
+    (chrome.tabs.update as ReturnType<typeof vi.fn>).mockClear();
+    chromeMock.webNavigation.onBeforeNavigate._emit({
+      tabId: 55,
+      frameId: 0,
+      url: localPdf,
+    });
+    // Flush async microtasks cleanly
+    await new Promise((r) => setTimeout(r, 20));
+    expect(chrome.tabs.update).not.toHaveBeenCalled();
+  });
 });

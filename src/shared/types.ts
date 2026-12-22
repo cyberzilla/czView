@@ -36,6 +36,7 @@ export type FetchOutcome =
   | {
       kind:
         | 'auth-required'
+        | 'file-access-denied'
         | 'html-response'
         | 'attachment-response'
         | 'oversize'

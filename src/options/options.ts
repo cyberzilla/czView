@@ -10,6 +10,14 @@ export async function initOptionsPage(doc: Document = document): Promise<void> {
 
   let settings: ViewerSettings = await getSettings();
   let domainError = '';
+  let fileSchemeAllowed: boolean | null = null;
+  if (typeof chrome !== 'undefined' && typeof chrome.extension?.isAllowedFileSchemeAccess === 'function') {
+    try {
+      fileSchemeAllowed = await chrome.extension.isAllowedFileSchemeAccess();
+    } catch {
+      fileSchemeAllowed = null;
+    }
+  }
 
   const render = () => {
     root.textContent = '';
@@ -114,6 +122,41 @@ export async function initOptionsPage(doc: Document = document): Promise<void> {
 
     prefsCard.append(themeRow, pdfZoomRow, richLimitRow, maxTextRow);
     shell.appendChild(prefsCard);
+
+    // Local Files Card
+    const localCard = doc.createElement('section');
+    localCard.className = 'cz-opt-card';
+    const localH2 = doc.createElement('h2');
+    localH2.textContent = 'Local Files (file://)';
+    const localRow = doc.createElement('div');
+    localRow.className = 'cz-opt-row';
+    const localStatus = doc.createElement('span');
+    localStatus.dataset.role = 'local-file-status';
+    if (fileSchemeAllowed === true) {
+      localStatus.textContent = 'Enabled ("Allow access to file URLs" is active).';
+    } else if (fileSchemeAllowed === false) {
+      localStatus.textContent =
+        'Disabled — open Extension Details and turn on "Allow access to file URLs" to open local files automatically.';
+    } else {
+      localStatus.textContent =
+        'Enable "Allow access to file URLs" in Extension Details to allow czView to open local file:// documents.';
+    }
+    const localBtn = doc.createElement('button');
+    localBtn.type = 'button';
+    localBtn.className = 'cz-opt-btn';
+    localBtn.dataset.role = 'open-ext-details';
+    localBtn.textContent = 'Extension Details';
+    localBtn.addEventListener('click', () => {
+      const id = typeof chrome !== 'undefined' ? chrome.runtime?.id : undefined;
+      if (typeof chrome !== 'undefined' && chrome.tabs?.create) {
+        void chrome.tabs.create({
+          url: id ? `chrome://extensions/?id=${id}` : 'chrome://extensions/',
+        });
+      }
+    });
+    localRow.append(localStatus, localBtn);
+    localCard.append(localH2, localRow);
+    shell.appendChild(localCard);
 
     // Excluded Domains Card
     const domainsCard = doc.createElement('section');

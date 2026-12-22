@@ -138,9 +138,12 @@ describe('Lottie payload detection & helpers', () => {
     expect(exprMeta.hasExpressions).toBe(true);
   });
 
-  it('resolves HTTP/HTTPS directory paths and display scale cleanly', () => {
+  it('resolves HTTP/HTTPS and file:// directory paths and display scale cleanly', () => {
     expect(resolveLottieAssetsPath('https://cdn.example.com/anims/loader/badge.json?v=2')).toBe(
       'https://cdn.example.com/anims/loader/'
+    );
+    expect(resolveLottieAssetsPath('file:///D:/PRIVATE/anims/loader.json')).toBe(
+      'file:///D:/PRIVATE/anims/'
     );
     expect(resolveLottieAssetsPath('javascript:alert(1)')).toBeUndefined();
 
