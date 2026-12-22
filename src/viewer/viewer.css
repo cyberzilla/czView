@@ -49,6 +49,21 @@
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
+/* PDF.js TextLayer appends a scratch canvas to document.body; keep it out of flex flow. */
+.hiddenCanvasElement,
+#hiddenCopyElement {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  display: none !important;
+}
+
 html,
 body {
   margin: 0;
@@ -179,7 +194,7 @@ body {
 }
 
 .cz-stage {
-  flex: 1 1 auto;
+  flex: 1 1 0%;
   min-height: 0;
   overflow: auto;
   position: relative;

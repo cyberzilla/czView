@@ -46,4 +46,11 @@ describe('manifest smoke check', () => {
       expect(readPngDimensions(absPath)).toEqual({ width: expected, height: expected });
     }
   });
+
+  it('keeps PDF.js hidden scratch canvas out of flex layout and preserves [hidden] overrides in viewer.css', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src', 'viewer', 'viewer.css'), 'utf8');
+    expect(css).toMatch(/\[hidden\]\s*\{[^}]*display:\s*none\s*!important/s);
+    expect(css).toMatch(/\.hiddenCanvasElement[\s\S]*display:\s*none\s*!important/s);
+    expect(css).toMatch(/\.cz-stage\s*\{[^}]*flex:\s*1\s+1\s+0%/s);
+  });
 });
